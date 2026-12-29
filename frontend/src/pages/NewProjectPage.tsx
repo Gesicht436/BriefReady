@@ -1,0 +1,311 @@
+import { AlertTriangle, ArrowLeft, CheckCircle2, Eye, FileText, Loader2 } from 'lucide-react';
+import { useCallback, useRef, useState } from 'react';
+import { ApiError, api, type ProjectDetail, type PublicConfig } from '../api/client';
+import { TurnstileWidget } from '../components/TurnstileWidget';
+import { SAMPLE_EMAILS, type SampleEmail } from '../data/samples';
+
+const MAX_CHARS = 10_000;
+
+interface NewProjectPageProps {
+  config: PublicConfig | null;
+  hasWorkspace: boolean;
+  csrfToken: string | null;
+  showBackToDashboard?: boolean;
+  onBack?: () => void;
+  onViewSample: () => void;
+  onWorkspaceCreated: (csrf: string, recoveryUrl: string) => void;
+  onProjectCreated: (project: ProjectDetail) => void;
+}
+
+export function NewProjectPage({
+  config,
+  hasWorkspace,
+  csrfToken,
+  showBackToDashboard = false,
+  onBack,
+  onViewSample,
+  onWorkspaceCreated,
+  onProjectCreated,
+}: NewProjectPageProps) {
+  const [title, setTitle] = useState('');
+  const [messageText, setMessageText] = useState('');
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [captchaReset, setCaptchaReset] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const tokenWaiterRef = useRef<((tok: string) => void) | null>(null);
+
+  const handleCaptchaToken = useCallback((tok: string) => {
+    setCaptchaToken(tok);
+    if (tok && tokenWaiterRef.current) {
+      const resolve = tokenWaiterRef.current;
+      tokenWaiterRef.current = null;
+      resolve(tok);
+    }
+  }, []);
+
+  /** Request a fresh Turnstile token between POST /api/workspace and POST /api/projects. */
+  function waitForFreshToken(): Promise<string> {
+    if (config?.turnstile_site_key === '1x00000000000000000000AA') {
+      return Promise.resolve('test-pass-token');
+    }
+    return new Promise((resolve, reject) => {
+      tokenWaiterRef.current = resolve;
+      setCaptchaToken('');
+      setCaptchaReset((n) => n + 1);
+      window.setTimeout(() => {
+        if (tokenWaiterRef.current) {
+          tokenWaiterRef.current = null;
+          reject(new Error('Verification refresh timed out. Please retry.'));
+        }
+      }, 10_000);
+    });
+  }
+
+  function loadSample(sample: SampleEmail) {
+    setTitle(sample.projectTitle);
+    setMessageText(sample.body);
+    setError(null);
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    const trimmedTitle = title.trim();
+    const charCount = Array.from(messageText).length;
+    if (!trimmedTitle) {
+      setError('Add a short project title before analysing.');
+      return;
+    }
+    if (!messageText.trim()) {
+      setError('Paste a client email or chat message before analysing.');
+      return;
+    }
+    if (charCount > MAX_CHARS) {
+      setError(`Message is ${charCount.toLocaleString()} characters (limit is 10,000).`);
+      return;
+    }
+    if (!captchaToken) {
+      setError('Verification check is still completing. Please wait a second and retry.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      let activeCsrf = csrfToken;
+      let projectCaptchaToken = captchaToken;
+
+      if (!hasWorkspace || !activeCsrf) {
+        const ws = await api.createWorkspace(captchaToken);
+        activeCsrf = ws.csrf_token;
+        onWorkspaceCreated(ws.csrf_token, ws.recovery_url);
+        // Obtain a fresh single-use Turnstile token for the first project call
+        projectCaptchaToken = await waitForFreshToken();
+      }
+
+      const created = await api.createProject(
+        trimmedTitle,
+        messageText,
+        activeCsrf,
+        projectCaptchaToken,
+      );
+      onProjectCreated(created);
+      setCaptchaReset((n) => n + 1);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else if (err instanceof Error) {
+        setError(err.message);
+      } else {
+        setError('Network error while analysing. Check your connection and try again.');
+      }
+      setCaptchaReset((n) => n + 1);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const charCount = Array.from(messageText).length;
+
+  return (
+    <div className="space-y-5">
+      {showBackToDashboard && onBack && (
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-indigo hover:underline"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          Back to dashboard
+        </button>
+      )}
+
+      <div className="grid gap-8 lg:grid-cols-[1.05fr_0.95fr]">
+        <section className="space-y-6">
+          <div>
+            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-terracotta-text">
+              Evidence-gated project intake
+            </p>
+            <h1 className="font-display mt-2 text-[clamp(2rem,4vw,2.85rem)] font-bold text-navy">
+              Vague requests invite costly guesswork.
+            </h1>
+            <p className="measure mt-3 text-[15px] leading-relaxed text-ink-secondary">
+              Paste an informal client email or chat. BriefReady checks every claim through a
+              deterministic evidence gate so only quoted, unambiguous items become{' '}
+              <strong className="font-medium text-emerald-text">Confirmed</strong>. Unanswered items
+              stay <strong className="font-medium text-ink">To be confirmed</strong>.
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-line bg-card p-5 shadow-[var(--shadow-paper)]">
+            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-muted">
+              How it works
+            </p>
+            <ol className="mt-3.5 space-y-3 text-sm text-ink-secondary">
+              <li className="flex items-start gap-3">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-soft font-mono text-xs font-medium text-indigo">
+                  01
+                </span>
+                <span>
+                  <strong className="font-medium text-ink">Paste client request</strong> — text
+                  only, up to 10,000 characters. List attached filenames under{' '}
+                  <code className="rounded bg-surface px-1 py-0.5 font-mono text-xs">
+                    Attachments:
+                  </code>
+                </span>
+              </li>
+              <li className="flex items-start gap-3">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-soft font-mono text-xs font-medium text-emerald-text">
+                  02
+                </span>
+                <span>
+                  <strong className="font-medium text-ink">Evidence gate checks</strong> — code, not
+                  AI, decides what is Confirmed, Unclear (with reason), or Missing.
+                </span>
+              </li>
+              <li className="flex items-start gap-3">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ochre-soft font-mono text-xs font-medium text-ochre-text">
+                  03
+                </span>
+                <span>
+                  <strong className="font-medium text-ink">Edit brief &amp; checklist</strong> —
+                  reword, move, reject, or copy as Markdown without ever overwriting client quotes.
+                </span>
+              </li>
+            </ol>
+          </div>
+
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="mb-2 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-muted">
+                Load sample email (synthetic)
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {SAMPLE_EMAILS.map((sample) => (
+                  <button
+                    key={sample.id}
+                    type="button"
+                    onClick={() => loadSample(sample)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line-strong bg-card px-3 py-1.5 text-xs font-medium text-ink transition hover:border-indigo hover:bg-indigo-soft/45 hover:text-navy"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-indigo" aria-hidden="true" />
+                    {sample.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onViewSample}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-indigo/35 bg-indigo-soft/60 px-3 py-1.5 text-xs font-medium text-indigo hover:bg-indigo-soft"
+            >
+              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+              View sample project
+            </button>
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-line bg-card p-6 shadow-[var(--shadow-paper)]">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label htmlFor="project-title" className="mb-1.5 block text-sm font-medium text-ink">
+                Project title
+              </label>
+              <input
+                id="project-title"
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                maxLength={200}
+                placeholder="e.g., Bakery website refresh"
+                className="w-full rounded-lg border border-line-strong bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/70 focus:border-indigo"
+              />
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-baseline justify-between">
+                <label htmlFor="client-text" className="text-sm font-medium text-ink">
+                  Client email or chat message
+                </label>
+                <span
+                  className={`font-mono text-[11px] tabular-nums ${
+                    charCount > MAX_CHARS ? 'text-terracotta-text' : 'text-ink-muted'
+                  }`}
+                >
+                  {charCount.toLocaleString()} / 10,000
+                </span>
+              </div>
+              <textarea
+                id="client-text"
+                value={messageText}
+                onChange={(e) => setMessageText(e.target.value)}
+                rows={11}
+                placeholder="Paste the client's message here, or load a sample email..."
+                className="w-full resize-y rounded-lg border border-line-strong bg-canvas p-3.5 text-[14px] leading-relaxed text-ink placeholder:text-ink-muted/70 focus:border-indigo"
+              />
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-[#eabdbd] bg-terracotta-soft px-3.5 py-2.5 text-xs text-[#7f1d1d]"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {config && (
+              <TurnstileWidget
+                siteKey={config.turnstile_site_key}
+                onToken={handleCaptchaToken}
+                resetSignal={captchaReset}
+              />
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-navy px-4 py-2.5 text-sm font-medium text-canvas shadow-[var(--shadow-card)] transition hover:bg-indigo disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Analysing through evidence gate…
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  Analyse request
+                </>
+              )}
+            </button>
+          </form>
+        </section>
+      </div>
+    </div>
+  );
+}

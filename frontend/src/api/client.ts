@@ -4,6 +4,7 @@ export interface Clause {
   end: number;
   coverage: 'USED' | 'VAGUE' | 'NOT_USED';
   is_quoted_reply: boolean;
+  excluded?: boolean;
 }
 
 export interface GatedItem {
@@ -17,6 +18,26 @@ export interface GatedItem {
   status: 'CONFIRMED' | 'UNCLEAR';
   reason: string | null;
   source: 'CLIENT_MESSAGE' | 'PASTED_REPLY' | 'CLIENT_LINK';
+  rejected?: boolean;
+  reworded_text?: string | null;
+  clause_excluded?: boolean;
+}
+
+export interface AddedItem {
+  id: string;
+  slot: string;
+  text: string;
+  created_at: string;
+}
+
+export interface ChecklistItem {
+  id: string;
+  item_id: string | null;
+  label: string;
+  source: 'CONFIRMED' | 'ADDED_BY_US';
+  ticked: boolean;
+  removed: boolean;
+  revision: number;
 }
 
 export interface Analysis {
@@ -26,6 +47,7 @@ export interface Analysis {
   rule_version: string;
   clauses: Clause[];
   items: GatedItem[];
+  added_items: AddedItem[];
   missing: string[];
   files_mentioned: string[];
 }
@@ -53,8 +75,10 @@ export interface WorkspaceInfoResponse {
 export interface ProjectSummary {
   id: string;
   title: string;
-  state: string;
+  state: 'draft' | 'waiting' | 'new_answers' | 'locked' | 'approved' | string;
   updated_at: string;
+  expires_at: string | null;
+  has_new_answers: boolean;
 }
 
 export interface ProjectDetail {
@@ -64,6 +88,7 @@ export interface ProjectDetail {
   updated_at: string;
   state: string;
   analysis: Analysis;
+  checklist_items: ChecklistItem[];
 }
 
 export interface ApiErrorPayload {
@@ -119,6 +144,29 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+async function requestVoid(url: string, init?: RequestInit): Promise<void> {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+  });
+  if (!res.ok && res.status !== 204) {
+    let code = 'error';
+    let message = `Request failed (${res.status}). Please retry.`;
+    try {
+      const body = (await res.json()) as Partial<ApiErrorPayload>;
+      if (body.code) code = body.code;
+      if (body.message) message = body.message;
+    } catch {
+      // Keep fallback
+    }
+    throw new ApiError(res.status, code, message);
+  }
+}
+
 export const api = {
   getConfig: () => requestJson<PublicConfig>('/api/config'),
   getWorkspace: () => requestJson<WorkspaceInfoResponse>('/api/workspace'),
@@ -127,7 +175,33 @@ export const api = {
       method: 'POST',
       headers: { 'X-Captcha-Token': captchaToken },
     }),
-  listProjects: () => requestJson<{ projects: ProjectSummary[]; next_cursor: string | null }>('/api/projects'),
+  restoreWorkspace: (key: string, captchaToken: string) =>
+    requestJson<{ csrf_token: string; expires_at: string }>('/api/workspace/restore', {
+      method: 'POST',
+      headers: { 'X-Captcha-Token': captchaToken },
+      body: JSON.stringify({ key }),
+    }),
+  rotateRecoveryLink: (csrfToken: string, endOtherSessions: boolean) =>
+    requestJson<{ recovery_url: string }>('/api/workspace/recovery-link', {
+      method: 'POST',
+      headers: { 'X-CSRF-Token': csrfToken },
+      body: JSON.stringify({ end_other_sessions: endOtherSessions }),
+    }),
+  forgetBrowser: (csrfToken: string) =>
+    requestVoid('/api/workspace/forget', {
+      method: 'POST',
+      headers: { 'X-CSRF-Token': csrfToken },
+    }),
+  deleteWorkspace: (csrfToken: string) =>
+    requestVoid('/api/workspace', {
+      method: 'DELETE',
+      headers: { 'X-CSRF-Token': csrfToken },
+      body: JSON.stringify({ confirm: true }),
+    }),
+  listProjects: (cursor?: string | null) =>
+    requestJson<{ projects: ProjectSummary[]; next_cursor: string | null }>(
+      cursor ? `/api/projects?cursor=${encodeURIComponent(cursor)}` : '/api/projects',
+    ),
   createProject: (title: string, text: string, csrfToken: string, captchaToken: string) =>
     requestJson<ProjectDetail>('/api/projects', {
       method: 'POST',
@@ -138,14 +212,61 @@ export const api = {
       body: JSON.stringify({ title, text }),
     }),
   getProject: (id: string) => requestJson<ProjectDetail>(`/api/projects/${id}`),
-  deleteProject: async (id: string, csrfToken: string) => {
-    const res = await fetch(`/api/projects/${id}`, {
+  deleteProject: (id: string, csrfToken: string) =>
+    requestVoid(`/api/projects/${id}`, {
       method: 'DELETE',
-      credentials: 'same-origin',
       headers: { 'X-CSRF-Token': csrfToken },
-    });
-    if (!res.ok && res.status !== 204) {
-      throw new ApiError(res.status, 'delete_failed', 'Could not delete project. Please retry.');
-    }
-  },
+    }),
+  patchItem: (
+    itemId: string,
+    csrfToken: string,
+    body: {
+      action: 'REWORD' | 'REJECT' | 'RESTORE' | 'MOVE' | 'SELECT_CURRENT';
+      text?: string;
+      slot?: string;
+      revision: number;
+    },
+  ) =>
+    requestJson<ProjectDetail>(`/api/items/${itemId}`, {
+      method: 'PATCH',
+      headers: { 'X-CSRF-Token': csrfToken },
+      body: JSON.stringify(body),
+    }),
+  addManualItem: (
+    projectId: string,
+    csrfToken: string,
+    body: { slot: string; text: string; revision: number },
+  ) =>
+    requestJson<ProjectDetail>(`/api/projects/${projectId}/items`, {
+      method: 'POST',
+      headers: { 'X-CSRF-Token': csrfToken },
+      body: JSON.stringify(body),
+    }),
+  excludeClause: (
+    projectId: string,
+    clauseNo: number,
+    csrfToken: string,
+    body: { excluded: boolean; revision: number },
+  ) =>
+    requestJson<ProjectDetail>(`/api/projects/${projectId}/clauses/${clauseNo}/exclude`, {
+      method: 'POST',
+      headers: { 'X-CSRF-Token': csrfToken },
+      body: JSON.stringify(body),
+    }),
+  createChecklistItem: (projectId: string, csrfToken: string, label: string) =>
+    requestJson<ChecklistItem>(`/api/projects/${projectId}/checklist-items`, {
+      method: 'POST',
+      headers: { 'X-CSRF-Token': csrfToken },
+      body: JSON.stringify({ label }),
+    }),
+  patchChecklistItem: (
+    checklistId: string,
+    csrfToken: string,
+    body: { ticked?: boolean; label?: string; removed?: boolean; revision: number },
+  ) =>
+    requestJson<ChecklistItem>(`/api/checklist-items/${checklistId}`, {
+      method: 'PATCH',
+      headers: { 'X-CSRF-Token': csrfToken },
+      body: JSON.stringify(body),
+    }),
 };
