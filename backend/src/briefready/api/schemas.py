@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -22,6 +22,7 @@ class ClauseSchema(StrictModel):
     end: int
     coverage: str
     is_quoted_reply: bool = False
+    excluded: bool = False
 
 
 class ItemSchema(StrictModel):
@@ -35,6 +36,26 @@ class ItemSchema(StrictModel):
     status: str
     reason: str | None
     source: str
+    rejected: bool = False
+    reworded_text: str | None = None
+    clause_excluded: bool = False
+
+
+class AddedItemSchema(StrictModel):
+    id: str
+    slot: str
+    text: str
+    created_at: str
+
+
+class ChecklistItemSchema(StrictModel):
+    id: str
+    item_id: str | None = None
+    label: str
+    source: Literal["CONFIRMED", "ADDED_BY_US"]
+    ticked: bool
+    removed: bool
+    revision: int
 
 
 class AnalysisSchema(StrictModel):
@@ -44,6 +65,7 @@ class AnalysisSchema(StrictModel):
     rule_version: str
     clauses: list[ClauseSchema]
     items: list[ItemSchema]
+    added_items: list[AddedItemSchema] = Field(default_factory=list)
     missing: list[str]
     files_mentioned: list[str]
 
@@ -59,6 +81,27 @@ class WorkspaceInfoResponse(StrictModel):
     expires_at: str
     ai_mode: str
     model_id: str
+
+
+class RestoreWorkspaceRequest(StrictModel):
+    key: str = Field(min_length=16, max_length=200)
+
+
+class RestoreWorkspaceResponse(StrictModel):
+    csrf_token: str
+    expires_at: str
+
+
+class RotateRecoveryLinkRequest(StrictModel):
+    end_other_sessions: bool = False
+
+
+class RotateRecoveryLinkResponse(StrictModel):
+    recovery_url: str
+
+
+class DeleteWorkspaceRequest(StrictModel):
+    confirm: Literal[True]
 
 
 class CreateProjectRequest(StrictModel):
@@ -89,6 +132,7 @@ class CreateProjectResponse(StrictModel):
     title: str
     revision: int
     analysis: AnalysisSchema
+    checklist_items: list[ChecklistItemSchema] = Field(default_factory=list)
 
 
 class ProjectSummary(StrictModel):
@@ -96,6 +140,8 @@ class ProjectSummary(StrictModel):
     title: str
     state: str
     updated_at: str
+    expires_at: str | None = None
+    has_new_answers: bool = False
 
 
 class ProjectListResponse(StrictModel):
@@ -110,6 +156,72 @@ class ProjectDetailResponse(StrictModel):
     updated_at: str
     state: str
     analysis: AnalysisSchema
+    checklist_items: list[ChecklistItemSchema] = Field(default_factory=list)
+
+
+class PatchItemRequest(StrictModel):
+    action: Literal["REWORD", "REJECT", "RESTORE", "MOVE", "SELECT_CURRENT"]
+    text: str | None = Field(default=None, max_length=1000)
+    slot: str | None = Field(default=None, max_length=64)
+    revision: int = Field(ge=1)
+
+    @field_validator("text")
+    @classmethod
+    def clean_optional_text(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = normalize_text(v).strip()
+        if not cleaned:
+            raise ValueError("Text cannot be empty.")
+        return cleaned
+
+
+class AddManualItemRequest(StrictModel):
+    slot: str = Field(min_length=1, max_length=64)
+    text: str = Field(min_length=1, max_length=1000)
+    revision: int = Field(ge=1)
+
+    @field_validator("text")
+    @classmethod
+    def clean_text(cls, v: str) -> str:
+        cleaned = normalize_text(v).strip()
+        if not cleaned:
+            raise ValueError("Item text cannot be empty.")
+        return cleaned
+
+
+class ExcludeClauseRequest(StrictModel):
+    excluded: bool
+    revision: int = Field(ge=1)
+
+
+class CreateChecklistItemRequest(StrictModel):
+    label: str = Field(min_length=1, max_length=500)
+
+    @field_validator("label")
+    @classmethod
+    def clean_label(cls, v: str) -> str:
+        cleaned = normalize_text(v).strip()
+        if not cleaned:
+            raise ValueError("Checklist label cannot be empty.")
+        return cleaned
+
+
+class PatchChecklistItemRequest(StrictModel):
+    ticked: bool | None = None
+    label: str | None = Field(default=None, min_length=1, max_length=500)
+    removed: bool | None = None
+    revision: int = Field(ge=1)
+
+    @field_validator("label")
+    @classmethod
+    def clean_optional_label(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = normalize_text(v).strip()
+        if not cleaned:
+            raise ValueError("Checklist label cannot be empty.")
+        return cleaned
 
 
 class HealthResponse(StrictModel):

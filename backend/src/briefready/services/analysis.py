@@ -198,6 +198,15 @@ def persist_project_with_analysis(
     record_event(session, "analysis_completed", workspace_id)
     if analysis["mode"] == "rules":
         record_event(session, "rules_mode_used", workspace_id)
+
+    from briefready.services.projects import seed_checklist_from_confirmed_items
+
+    seed_checklist_from_confirmed_items(
+        session,
+        workspace_id=workspace_id,
+        project_id=project_id,
+        items=analysis["items"],
+    )
     session.execute(
         text("UPDATE workspaces SET last_active_at = now() WHERE id = :id"),
         {"id": workspace_id},

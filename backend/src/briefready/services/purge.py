@@ -37,3 +37,10 @@ def run_retention_purge(settings: Settings) -> dict[str, Any]:
             return result
     finally:
         engine.dispose()
+
+
+if __name__ == "__main__":
+    from briefready.config import get_settings
+
+    logging.basicConfig(level=logging.INFO)
+    print(run_retention_purge(get_settings()))
