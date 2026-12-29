@@ -1,0 +1,115 @@
+@import "tailwindcss";
+
+@theme {
+  /* Warm off-white archival paper surfaces */
+  --color-canvas: #faf8f5;
+  --color-card: #fffdf9;
+  --color-surface: #f3efe6;
+  --color-subtle: #ebe5da;
+
+  /* Hairline borders */
+  --color-line: #e2dbd0;
+  --color-line-strong: #c7beb1;
+
+  /* Warm editorial inks (all WCAG 2.1 AA verified) */
+  --color-ink: #1c1917;
+  --color-ink-secondary: #57534e;
+  --color-ink-muted: #635e58;
+
+  /* Round 1 brand accents */
+  --color-navy: #1e1b4b;
+  --color-indigo: #3730a3;
+  --color-indigo-soft: #eceaf8;
+  --color-terracotta: #b24322;
+  --color-terracotta-text: #9a3412;
+  --color-terracotta-soft: #fbeae9;
+  --color-emerald: #146346;
+  --color-emerald-text: #14532d;
+  --color-emerald-soft: #e7f3ec;
+  --color-emerald-hl: #e4f2ea;
+  --color-ochre: #9a5006;
+  --color-ochre-text: #78350f;
+  --color-ochre-soft: #fef1d6;
+  --color-ochre-hl: #fdecc8;
+
+  /* Fonts (self-hosted via Fontsource) */
+  --font-serif: "Source Serif 4 Variable", "Source Serif 4", Georgia, Cambria, serif;
+  --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Gentle physical elevation */
+  --shadow-paper: 0 1px 2px rgba(28, 25, 23, 0.04), 0 6px 20px rgba(28, 25, 23, 0.03);
+  --shadow-card: 0 1px 2px rgba(28, 25, 23, 0.05);
+}
+
+:root {
+  color-scheme: light;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Editorial typography defaults */
+.font-display {
+  font-family: var(--font-serif);
+  font-optical-sizing: auto;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.measure {
+  max-width: 65ch;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Accessible focus ring across all interactive elements */
+:focus-visible {
+  outline: 2px solid var(--color-indigo);
+  outline-offset: 2px;
+}
+
+/* Inline quote highlight marks (never colour alone) */
+.hl-confirmed {
+  background-color: var(--color-emerald-hl);
+  color: var(--color-emerald-text);
+  border-bottom: 2px solid #15803d;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.hl-unclear {
+  background-color: var(--color-ochre-hl);
+  color: var(--color-ochre-text);
+  border-bottom: 2px dashed #b45309;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.hl-excluded {
+  background-color: var(--color-terracotta-soft);
+  color: #7f1d1d;
+  border-bottom: 2px solid var(--color-terracotta);
+  text-decoration: line-through;
+  text-decoration-color: rgba(127, 29, 29, 0.5);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.hl-selected {
+  background-color: #e9e7f7 !important;
+  color: var(--color-navy) !important;
+  border-bottom: 2px solid var(--color-navy) !important;
+  box-shadow: 0 0 0 2px rgba(49, 46, 129, 0.2);
+}

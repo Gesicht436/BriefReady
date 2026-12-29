@@ -1,0 +1,143 @@
+import type { Analysis, GatedItem } from '../api/client';
+
+interface HighlightedSourceProps {
+  analysis: Analysis;
+  selectedItemId: string | null;
+  onSelectItem: (item: GatedItem) => void;
+}
+
+interface TextSegment {
+  text: string;
+  item?: GatedItem;
+}
+
+/** Slice text strictly by Unicode code points (Array.from) to match server start_cp/end_cp. */
+function buildClauseSegments(
+  codePoints: string[],
+  clauseStart: number,
+  clauseEnd: number,
+  clauseItems: GatedItem[],
+): TextSegment[] {
+  const sorted = [...clauseItems].sort((a, b) => a.start - b.start || b.end - a.end);
+  const segments: TextSegment[] = [];
+  let cursor = clauseStart;
+
+  for (const item of sorted) {
+    const start = Math.max(clauseStart, item.start);
+    const end = Math.min(clauseEnd, item.end);
+    if (start < cursor || end <= start) continue;
+    if (start > cursor) {
+      segments.push({ text: codePoints.slice(cursor, start).join('') });
+    }
+    segments.push({ text: codePoints.slice(start, end).join(''), item });
+    cursor = end;
+  }
+  if (cursor < clauseEnd) {
+    segments.push({ text: codePoints.slice(cursor, clauseEnd).join('') });
+  }
+  return segments;
+}
+
+function itemHighlightClass(item: GatedItem, isSelected: boolean): string {
+  const base =
+    item.status === 'UNCLEAR'
+      ? 'hl-unclear'
+      : item.polarity === 'EXCLUDE'
+        ? 'hl-excluded'
+        : 'hl-confirmed';
+  return isSelected ? `${base} hl-selected` : base;
+}
+
+export function HighlightedSource({
+  analysis,
+  selectedItemId,
+  onSelectItem,
+}: HighlightedSourceProps) {
+  const codePoints = Array.from(analysis.source_text);
+
+  return (
+    <div className="rounded-xl border border-line bg-card p-6 shadow-[var(--shadow-paper)]">
+      <div className="mb-4 flex items-center justify-between border-b border-line pb-3">
+        <div>
+          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-muted">
+            Original client message
+          </p>
+          <p className="mt-0.5 text-xs text-ink-secondary">
+            Click any highlighted phrase to jump to its gate decision and reason.
+          </p>
+        </div>
+        <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-ink-muted">
+          {analysis.clauses.length} clauses
+        </span>
+      </div>
+
+      <div className="space-y-2.5 measure text-[15px] leading-[1.7] text-ink">
+        {analysis.clauses.map((clause) => {
+          const items = analysis.items.filter((it) => it.clause_id === clause.id);
+          const segments = buildClauseSegments(codePoints, clause.start, clause.end, items);
+          const covColor =
+            clause.coverage === 'USED'
+              ? 'text-emerald-text'
+              : clause.coverage === 'VAGUE'
+                ? 'text-ochre-text'
+                : 'text-ink-muted';
+
+          return (
+            <div key={clause.id} className="group flex items-start gap-3">
+              <span
+                className={`mt-1 w-7 shrink-0 select-none text-right font-mono text-[11px] tabular-nums ${covColor}`}
+                title={`Clause ${clause.id}: ${clause.coverage.replace('_', ' ')}`}
+              >
+                {String(clause.id).padStart(2, '0')}
+              </span>
+              <p className="m-0 flex-1 whitespace-pre-wrap break-words">
+                {segments.map((seg, idx) =>
+                  seg.item ? (
+                    <button
+                      key={`${clause.id}-${seg.item.id}-${idx}`}
+                      type="button"
+                      onClick={() => onSelectItem(seg.item!)}
+                      className={`inline cursor-pointer border-0 text-left font-inherit transition-shadow ${itemHighlightClass(
+                        seg.item,
+                        seg.item.id === selectedItemId,
+                      )}`}
+                      aria-label={`${
+                        seg.item.status === 'UNCLEAR'
+                          ? 'UNCLEAR'
+                          : seg.item.polarity === 'EXCLUDE'
+                            ? 'EXCLUDED'
+                            : 'CONFIRMED'
+                      }: ${seg.text}${seg.item.reason ? ` — ${seg.item.reason}` : ''}`}
+                    >
+                      {seg.text}
+                    </button>
+                  ) : (
+                    <span key={`${clause.id}-t-${idx}`}>{seg.text}</span>
+                  ),
+                )}
+              </p>
+            </div>
+          );
+        })}
+      </div>
+
+      {analysis.files_mentioned.length > 0 && (
+        <div className="mt-5 rounded-lg border border-line bg-surface p-3.5">
+          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-ink-muted">
+            Files mentioned (not reviewed)
+          </p>
+          <ul className="mt-1.5 flex flex-wrap gap-2">
+            {analysis.files_mentioned.map((f) => (
+              <li
+                key={f}
+                className="rounded-md border border-line bg-card px-2 py-0.5 font-mono text-xs text-ink-secondary"
+              >
+                {f}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
