@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from sqlalchemy import text
@@ -16,21 +18,33 @@ from briefready.api.deps import (
 from briefready.api.schemas import (
     AddManualItemRequest,
     ChecklistItemSchema,
+    ClientAnswersViewResponse,
     ConfigResponse,
+    CreateAnswerLinkRequest,
+    CreateAnswerLinkResponse,
     CreateChecklistItemRequest,
     CreateProjectRequest,
+    CreateQuestionRequest,
     DeleteWorkspaceRequest,
+    DraftQuestionsRequest,
     ExcludeClauseRequest,
     HealthResponse,
+    LinkUpdatedResponse,
     PatchChecklistItemRequest,
     PatchItemRequest,
+    PatchLinkRequest,
+    PatchQuestionRequest,
+    PostMessageRequest,
     ProjectDetailResponse,
     ProjectListResponse,
     PurgeResponse,
+    QuestionSchema,
     RestoreWorkspaceRequest,
     RestoreWorkspaceResponse,
     RotateRecoveryLinkRequest,
     RotateRecoveryLinkResponse,
+    SubmitClientAnswersRequest,
+    SubmitClientAnswersResponse,
     WorkspaceCreateResponse,
     WorkspaceInfoResponse,
 )
@@ -51,6 +65,21 @@ from briefready.services.projects import (
     update_checklist_item,
 )
 from briefready.services.purge import run_retention_purge
+from briefready.services.stage3 import (
+    IdempotencyConflictError,
+    LinkGoneError,
+    ValidationDomainError,
+    add_custom_question,
+    create_answer_link,
+    delete_question,
+    draft_questions_for_project,
+    get_client_answers_view,
+    ingest_pasted_reply,
+    revoke_link,
+    submit_client_answers,
+    update_link_expiry,
+    update_question,
+)
 from briefready.services.workspace import (
     delete_workspace_permanently,
     forget_current_session,
@@ -95,17 +124,43 @@ def _clear_session_cookie(response: Response) -> None:
 
 
 def _handle_domain_err(exc: Exception) -> HTTPException:
-    if isinstance(exc, RevisionConflictError):
+    if isinstance(exc, RevisionConflictError | IdempotencyConflictError):
         return HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "revision_conflict", "message": str(exc)},
+            detail={"code": "conflict", "message": str(exc)},
         )
     if isinstance(exc, NotFoundError):
         return HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "not_found", "message": str(exc)},
         )
+    if isinstance(exc, LinkGoneError):
+        return HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail={"code": "link_gone", "message": str(exc)},
+        )
+    if isinstance(exc, ValidationDomainError):
+        return HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "validation_error", "message": str(exc)},
+        )
     raise exc
+
+
+def _extract_bearer_token(request: Request) -> str:
+    header = request.headers.get("authorization", "")
+    if not header.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "missing_link_token", "message": "Client link token missing."},
+        )
+    token = header.removeprefix("Bearer ").strip()
+    if len(token) < 16 or len(token) > 200:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "invalid_link_token", "message": "Client link token invalid."},
+        )
+    return token
 
 
 @router.get("/health", response_model=HealthResponse)
@@ -482,6 +537,241 @@ def patch_checklist_item(
     except (RevisionConflictError, NotFoundError) as exc:
         raise _handle_domain_err(exc) from exc
     return ChecklistItemSchema.model_validate(item)
+
+
+@router.post("/projects/{project_id}/questions/draft", response_model=list[QuestionSchema])
+async def draft_questions(
+    project_id: uuid.UUID,
+    request: Request,
+    payload: DraftQuestionsRequest,
+) -> list[QuestionSchema]:
+    auth = require_workspace(request, require_csrf=True)
+    settings = get_settings()
+    ip_hash = get_client_ip_hash(request, settings)
+    enforce_rate_limit(f"analyze_ws_m:{auth.workspace_id}", limit=10, window_seconds=60)
+    enforce_rate_limit(f"analyze_ws_d:{auth.workspace_id}", limit=100, window_seconds=86_400)
+    enforce_rate_limit(f"analyze_ip_d:{ip_hash}", limit=300, window_seconds=86_400)
+    await verify_captcha(request, settings)
+
+    try:
+        rows = await draft_questions_for_project(
+            session_factory=get_session_factory(),
+            workspace_id=auth.workspace_id,
+            project_id=project_id,
+            expected_revision=payload.revision,
+            settings=settings,
+            llm_adapter=LLMAdapter(settings),
+        )
+    except (RevisionConflictError, NotFoundError) as exc:
+        raise _handle_domain_err(exc) from exc
+    return [QuestionSchema.model_validate(r) for r in rows]
+
+
+@router.post(
+    "/projects/{project_id}/questions",
+    response_model=QuestionSchema,
+    status_code=status.HTTP_201_CREATED,
+)
+def post_custom_question(
+    project_id: uuid.UUID,
+    request: Request,
+    payload: CreateQuestionRequest,
+) -> QuestionSchema:
+    auth = require_workspace(request, require_csrf=True)
+    enforce_rate_limit(f"write_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
+    try:
+        with db_session() as s:
+            q = add_custom_question(
+                s,
+                workspace_id=auth.workspace_id,
+                project_id=project_id,
+                slot=payload.slot,
+                body=payload.text,
+                raw_options=[o.model_dump() for o in payload.options],
+            )
+    except (NotFoundError, ValidationDomainError) as exc:
+        raise _handle_domain_err(exc) from exc
+    return QuestionSchema.model_validate(q)
+
+
+@router.patch("/questions/{question_id}", response_model=QuestionSchema)
+def patch_question(
+    question_id: uuid.UUID,
+    request: Request,
+    payload: PatchQuestionRequest,
+) -> QuestionSchema:
+    auth = require_workspace(request, require_csrf=True)
+    enforce_rate_limit(f"write_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
+    raw_opts: list[dict[str, object]] | None = (
+        [o.model_dump() for o in payload.options] if payload.options is not None else None
+    )
+    try:
+        with db_session() as s:
+            q = update_question(
+                s,
+                workspace_id=auth.workspace_id,
+                question_id=question_id,
+                expected_revision=payload.revision,
+                body=payload.text,
+                raw_options=raw_opts,
+                approved=payload.approved,
+            )
+    except (RevisionConflictError, NotFoundError, ValidationDomainError) as exc:
+        raise _handle_domain_err(exc) from exc
+    return QuestionSchema.model_validate(q)
+
+
+@router.delete("/questions/{question_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_question(question_id: uuid.UUID, request: Request) -> Response:
+    auth = require_workspace(request, require_csrf=True)
+    enforce_rate_limit(f"write_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
+    try:
+        with db_session() as s:
+            delete_question(s, workspace_id=auth.workspace_id, question_id=question_id)
+    except NotFoundError as exc:
+        raise _handle_domain_err(exc) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/projects/{project_id}/answer-links",
+    response_model=CreateAnswerLinkResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def post_answer_link(
+    project_id: uuid.UUID,
+    request: Request,
+    payload: CreateAnswerLinkRequest,
+) -> CreateAnswerLinkResponse:
+    auth = require_workspace(request, require_csrf=True)
+    enforce_rate_limit(f"write_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
+    settings = get_settings()
+    origin = request.headers.get("origin") or settings.app_origin
+    qids = [uuid.UUID(q) for q in payload.question_ids] if payload.question_ids else None
+    try:
+        with db_session() as s:
+            created = create_answer_link(
+                s,
+                workspace_id=auth.workspace_id,
+                project_id=project_id,
+                question_ids=qids,
+                origin=origin,
+            )
+    except (NotFoundError, ValidationDomainError) as exc:
+        raise _handle_domain_err(exc) from exc
+    return CreateAnswerLinkResponse.model_validate(created)
+
+
+@router.patch("/links/{link_id}", response_model=LinkUpdatedResponse)
+def patch_link(
+    link_id: uuid.UUID,
+    request: Request,
+    payload: PatchLinkRequest,
+) -> LinkUpdatedResponse:
+    auth = require_workspace(request, require_csrf=True)
+    enforce_rate_limit(f"write_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
+    try:
+        exp = datetime.fromisoformat(payload.expires_at)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "invalid_date", "message": "Invalid expiry timestamp."},
+        ) from exc
+    try:
+        with db_session() as s:
+            updated = update_link_expiry(
+                s, workspace_id=auth.workspace_id, link_id=link_id, expires_at=exp
+            )
+    except NotFoundError as exc:
+        raise _handle_domain_err(exc) from exc
+    return LinkUpdatedResponse.model_validate(updated)
+
+
+@router.delete("/links/{link_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_link(link_id: uuid.UUID, request: Request) -> Response:
+    auth = require_workspace(request, require_csrf=True)
+    enforce_rate_limit(f"write_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
+    try:
+        with db_session() as s:
+            revoke_link(s, workspace_id=auth.workspace_id, link_id=link_id)
+    except NotFoundError as exc:
+        raise _handle_domain_err(exc) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/projects/{project_id}/messages", response_model=ProjectDetailResponse)
+async def post_project_message(
+    project_id: uuid.UUID,
+    request: Request,
+    payload: PostMessageRequest,
+) -> ProjectDetailResponse:
+    auth = require_workspace(request, require_csrf=True)
+    settings = get_settings()
+    ip_hash = get_client_ip_hash(request, settings)
+    enforce_rate_limit(f"analyze_ws_m:{auth.workspace_id}", limit=10, window_seconds=60)
+    enforce_rate_limit(f"analyze_ws_d:{auth.workspace_id}", limit=100, window_seconds=86_400)
+    enforce_rate_limit(f"analyze_ip_d:{ip_hash}", limit=300, window_seconds=86_400)
+    await verify_captcha(request, settings)
+
+    try:
+        full = await ingest_pasted_reply(
+            session_factory=get_session_factory(),
+            workspace_id=auth.workspace_id,
+            project_id=project_id,
+            raw_text=payload.text,
+            expected_revision=payload.revision,
+            settings=settings,
+            llm_adapter=LLMAdapter(settings),
+        )
+    except (RevisionConflictError, NotFoundError, ValidationDomainError) as exc:
+        raise _handle_domain_err(exc) from exc
+    return ProjectDetailResponse.model_validate(full)
+
+
+@router.get("/client/answers", response_model=ClientAnswersViewResponse)
+def client_get_answers(request: Request) -> ClientAnswersViewResponse:
+    settings = get_settings()
+    ip_hash = get_client_ip_hash(request, settings)
+    enforce_rate_limit(f"client_view:{ip_hash}", limit=30, window_seconds=60)
+    raw_token = _extract_bearer_token(request)
+    try:
+        with db_session() as s:
+            view = get_client_answers_view(s, raw_token=raw_token)
+    except LinkGoneError as exc:
+        raise _handle_domain_err(exc) from exc
+    return ClientAnswersViewResponse.model_validate(view)
+
+
+@router.post("/client/answers", response_model=SubmitClientAnswersResponse)
+def client_submit_answers(
+    request: Request,
+    payload: SubmitClientAnswersRequest,
+) -> SubmitClientAnswersResponse:
+    settings = get_settings()
+    ip_hash = get_client_ip_hash(request, settings)
+    enforce_rate_limit(f"client_submit:{ip_hash}", limit=5, window_seconds=60)
+    raw_token = _extract_bearer_token(request)
+    idem_key = request.headers.get("idempotency-key", "").strip()
+    if not idem_key or len(idem_key) > 128:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "missing_idempotency_key",
+                "message": "Idempotency-Key header is required.",
+            },
+        )
+    submitted: list[dict[str, Any]] = [a.model_dump() for a in payload.answers]
+    try:
+        with db_session() as s:
+            receipt = submit_client_answers(
+                s,
+                raw_token=raw_token,
+                idempotency_key=idem_key,
+                submitted_answers=submitted,
+            )
+    except (LinkGoneError, IdempotencyConflictError, ValidationDomainError) as exc:
+        raise _handle_domain_err(exc) from exc
+    return SubmitClientAnswersResponse.model_validate(receipt)
 
 
 @router.post("/internal/purge", response_model=PurgeResponse)

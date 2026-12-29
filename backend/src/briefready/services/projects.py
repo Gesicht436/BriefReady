@@ -178,21 +178,22 @@ def load_full_project(
             .mappings()
             .first()
         )
-        if analysis_row:
-            items_rows = list(
-                session.execute(
-                    text(
-                        """
-                        SELECT id, clause_no, slot, polarity, start_cp, end_cp,
-                               status, reason, source
-                        FROM items
-                        WHERE analysis_id = :aid
-                        ORDER BY clause_no ASC, start_cp ASC
-                        """
-                    ),
-                    {"aid": analysis_row["id"]},
-                ).mappings()
-            )
+        items_rows = list(
+            session.execute(
+                text(
+                    """
+                    SELECT i.id, i.clause_no, i.slot, i.polarity, i.start_cp, i.end_cp,
+                           i.status, i.reason, i.source, m.body AS msg_body
+                    FROM items i
+                    JOIN analyses a ON a.id = i.analysis_id
+                    JOIN messages m ON m.id = a.message_id
+                    WHERE i.project_id = :pid
+                    ORDER BY m.created_at ASC, i.clause_no ASC, i.start_cp ASC
+                    """
+                ),
+                {"pid": project_id},
+            ).mappings()
+        )
 
     event_rows = list(
         session.execute(
@@ -267,13 +268,14 @@ def load_full_project(
         effective_slot = moved_slots.get(iid, str(r["slot"]))
         is_rejected = iid in rejected_ids
         is_clause_excluded = clause_id in excluded_clauses
+        item_body = str(r["msg_body"])
         formatted_items.append(
             {
                 "id": iid,
                 "clause_id": clause_id,
                 "slot": effective_slot,
                 "polarity": str(r["polarity"]),
-                "quote": source_text[int(r["start_cp"]) : int(r["end_cp"])],
+                "quote": item_body[int(r["start_cp"]) : int(r["end_cp"])],
                 "start": int(r["start_cp"]),
                 "end": int(r["end_cp"]),
                 "status": str(r["status"]),
@@ -318,12 +320,91 @@ def load_full_project(
         for c in checklist_rows
     ]
 
+    question_rows = list(
+        session.execute(
+            text(
+                """
+                SELECT id, slot, body, rank, options, approved, revision
+                FROM questions
+                WHERE project_id = :pid
+                ORDER BY rank ASC, created_at ASC
+                """
+            ),
+            {"pid": project_id},
+        ).mappings()
+    )
+    questions = [
+        {
+            "id": str(q["id"]),
+            "slot": str(q["slot"]),
+            "text": str(q["body"]),
+            "rank": int(q["rank"]),
+            "options": list(q["options"]),
+            "approved": bool(q["approved"]),
+            "revision": int(q["revision"]),
+        }
+        for q in question_rows
+    ]
+
+    link_rows = list(
+        session.execute(
+            text(
+                """
+                SELECT id, purpose, expires_at, revoked_at, consumed_at, receipt_id, created_at
+                FROM links
+                WHERE project_id = :pid
+                ORDER BY created_at DESC
+                """
+            ),
+            {"pid": project_id},
+        ).mappings()
+    )
+    links = [
+        {
+            "id": str(lk["id"]),
+            "purpose": str(lk["purpose"]),
+            "expires_at": lk["expires_at"].isoformat(),
+            "revoked_at": lk["revoked_at"].isoformat() if lk["revoked_at"] else None,
+            "consumed_at": lk["consumed_at"].isoformat() if lk["consumed_at"] else None,
+            "receipt_id": str(lk["receipt_id"]) if lk["receipt_id"] else None,
+            "created_at": lk["created_at"].isoformat(),
+        }
+        for lk in link_rows
+    ]
+
+    msg_rows = list(
+        session.execute(
+            text(
+                """
+                SELECT id, kind, body, created_at
+                FROM messages
+                WHERE project_id = :pid
+                ORDER BY created_at ASC
+                """
+            ),
+            {"pid": project_id},
+        ).mappings()
+    )
+    messages = [
+        {
+            "id": str(mr["id"]),
+            "kind": str(mr["kind"]),
+            "body": str(mr["body"]),
+            "created_at": mr["created_at"].isoformat(),
+        }
+        for mr in msg_rows
+    ]
+
+    has_answers = any(lk["purpose"] == "ANSWER" and lk["consumed_at"] is not None for lk in links)
+    has_open_link = any(lk["revoked_at"] is None and lk["consumed_at"] is None for lk in links)
+    state = "new_answers" if has_answers else ("waiting" if has_open_link else "draft")
+
     return {
         "id": str(proj["id"]),
         "title": str(proj["title"]),
         "revision": int(proj["revision"]),
         "updated_at": proj["updated_at"].isoformat(),
-        "state": "draft",
+        "state": state,
         "analysis": {
             "source_text": source_text,
             "mode": str(analysis_row["mode"]) if analysis_row else "rules",
@@ -336,6 +417,9 @@ def load_full_project(
             "files_mentioned": list(analysis_row["files_mentioned"]) if analysis_row else [],
         },
         "checklist_items": checklist,
+        "questions": questions,
+        "links": links,
+        "messages": messages,
     }
 
 

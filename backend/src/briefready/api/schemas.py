@@ -149,6 +149,40 @@ class ProjectListResponse(StrictModel):
     next_cursor: str | None = None
 
 
+class QuestionOptionSchema(StrictModel):
+    id: str = Field(default="")
+    label: str = Field(min_length=1, max_length=140)
+    concrete: bool = True
+    visual_key: str | None = None
+
+
+class QuestionSchema(StrictModel):
+    id: str
+    slot: str
+    text: str
+    rank: int
+    options: list[QuestionOptionSchema]
+    approved: bool
+    revision: int
+
+
+class LinkSummarySchema(StrictModel):
+    id: str
+    purpose: str
+    expires_at: str
+    revoked_at: str | None = None
+    consumed_at: str | None = None
+    receipt_id: str | None = None
+    created_at: str
+
+
+class MessageSummarySchema(StrictModel):
+    id: str
+    kind: str
+    body: str
+    created_at: str
+
+
 class ProjectDetailResponse(StrictModel):
     id: str
     title: str
@@ -157,6 +191,95 @@ class ProjectDetailResponse(StrictModel):
     state: str
     analysis: AnalysisSchema
     checklist_items: list[ChecklistItemSchema] = Field(default_factory=list)
+    questions: list[QuestionSchema] = Field(default_factory=list)
+    links: list[LinkSummarySchema] = Field(default_factory=list)
+    messages: list[MessageSummarySchema] = Field(default_factory=list)
+
+
+class DraftQuestionsRequest(StrictModel):
+    revision: int = Field(ge=1)
+
+
+class CreateQuestionRequest(StrictModel):
+    slot: str = Field(min_length=1, max_length=64)
+    text: str = Field(min_length=1, max_length=400)
+    options: list[QuestionOptionSchema] = Field(min_length=2, max_length=4)
+
+
+class PatchQuestionRequest(StrictModel):
+    text: str | None = Field(default=None, min_length=1, max_length=400)
+    options: list[QuestionOptionSchema] | None = Field(default=None, min_length=2, max_length=4)
+    approved: bool | None = None
+    revision: int = Field(ge=1)
+
+
+class CreateAnswerLinkRequest(StrictModel):
+    question_ids: list[str] | None = None
+
+
+class CreateAnswerLinkResponse(StrictModel):
+    id: str
+    url: str
+    expires_at: str
+    question_count: int
+
+
+class PatchLinkRequest(StrictModel):
+    expires_at: str
+
+
+class LinkUpdatedResponse(StrictModel):
+    id: str
+    purpose: str
+    expires_at: str
+    revoked_at: str | None = None
+    consumed_at: str | None = None
+
+
+class ClientQuestionSchema(StrictModel):
+    id: str
+    slot: str
+    text: str
+    rank: int
+    options: list[QuestionOptionSchema]
+
+
+class ClientAnswersViewResponse(StrictModel):
+    project_title: str
+    expires_at: str
+    questions: list[ClientQuestionSchema]
+    notice: str
+
+
+class ClientAnswerInput(StrictModel):
+    question_id: str
+    kind: Literal["OPTION", "TEXT", "NOT_SURE"]
+    option_id: str | None = None
+    text: str | None = Field(default=None, max_length=500)
+
+
+class SubmitClientAnswersRequest(StrictModel):
+    answers: list[ClientAnswerInput] = Field(min_length=1)
+
+
+class ReceiptAnswerItem(StrictModel):
+    question_id: str
+    question: str
+    kind: str
+    answer: str
+
+
+class SubmitClientAnswersResponse(StrictModel):
+    receipt_id: str
+    submitted_at: str
+    project_title: str
+    answers: list[ReceiptAnswerItem]
+
+
+class PostMessageRequest(StrictModel):
+    kind: Literal["REPLY", "FOLLOWUP"]
+    text: str = Field(min_length=1, max_length=10_000)
+    revision: int = Field(ge=1)
 
 
 class PatchItemRequest(StrictModel):
