@@ -173,7 +173,7 @@ export class ApiError extends Error {
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 30_000);
+  const timeoutId = setTimeout(() => controller.abort(), 45_000);
   let res: Response;
   try {
     res = await fetch(url, {

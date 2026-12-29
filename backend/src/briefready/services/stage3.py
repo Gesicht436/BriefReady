@@ -595,9 +595,10 @@ def get_client_answers_view(session: Session, *, raw_token: str) -> dict[str, An
         "expires_at": link["expires_at"].isoformat(),
         "questions": list(link["questions"] or []),
         "notice": (
-            "BriefReady stores your answers privately for this project only and deletes idle "
-            "workspaces after 30 days. Identity is not verified — anyone holding this link can "
-            "submit once. Download the receipt PDF afterwards to keep a copy."
+            "BriefReady stores your answers privately for this project only, checks typed text "
+            "with deterministic rules (no AI runs on client answers), and deletes idle workspaces "
+            "after 30 days. Identity is not verified — anyone holding this link can submit once. "
+            "Download the receipt PDF afterwards to keep a copy."
         ),
     }
 

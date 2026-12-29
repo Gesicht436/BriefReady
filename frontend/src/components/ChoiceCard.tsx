@@ -150,6 +150,7 @@ export interface ChoiceCardOption {
 
 interface ChoiceCardProps {
   option: ChoiceCardOption;
+  slot?: string;
   selected: boolean;
   disabled?: boolean;
   onSelect: () => void;
@@ -157,8 +158,43 @@ interface ChoiceCardProps {
 
 const STYLE_KEYS = new Set(['style_minimal', 'style_bold', 'style_editorial', 'style_dark']);
 
-export function ChoiceCard({ option, selected, disabled = false, onSelect }: ChoiceCardProps) {
-  const isStyle = option.visual_key ? STYLE_KEYS.has(option.visual_key) : false;
+export function inferVisualKey(
+  slot: string | undefined,
+  label: string,
+  explicit?: string | null,
+): string | null {
+  if (explicit) return explicit;
+  const low = label.toLowerCase();
+  if (slot === 'design_direction') {
+    if (/(minimal|clean|simple|airy|light)/.test(low)) return 'style_minimal';
+    if (/(bold|vivid|color|colour|bright|playful|vibrant)/.test(low)) return 'style_bold';
+    if (/(dark|tech|modern|sleek|futuristic|mono)/.test(low)) return 'style_dark';
+    return 'style_editorial';
+  }
+  if (slot === 'dates' || /(week|month|day|deadline|launch|date|may|jun|jul|aug|sep|oct|nov|dec|jan|feb|mar|apr)/.test(low)) {
+    return /(flex|later|tbd|another)/.test(low) ? 'cal_flex' : 'calendar';
+  }
+  if (slot === 'pages' || /\bpages?\b|\blanding\b/.test(low)) return 'pages_5';
+  if (/(gallery|photo|image|portfolio)/.test(low)) return 'gallery';
+  if (/(form|contact|email|enquir|inquiry)/.test(low)) return 'form';
+  if (/(book|schedul|appointment|calendar)/.test(low)) return 'calendar';
+  if (/(app|dashboard|portal|analytics)/.test(low)) return 'app';
+  if (/(logo|brand|poster|flyer|banner|style)/.test(low)) return 'brand';
+  if (/(blog|copy|article|write|writing|content)/.test(low)) return 'copy';
+  if (/(mobile|responsive|phone)/.test(low)) return 'mobile';
+  if (/(host|domain|maint|support|upkeep)/.test(low)) return 'wrench';
+  if (/(client|single|owner|you)/.test(low)) return 'user';
+  if (/(team|both|split|freelancer|together)/.test(low)) return 'split';
+  if (/(live|launch|ship|deploy)/.test(low)) return 'rocket';
+  if (/(file|source|deliver)/.test(low)) return 'files';
+  if (/(exclude|leave out|skip|none)/.test(low)) return 'minus';
+  if (slot === 'deliverables') return 'web';
+  return 'check';
+}
+
+export function ChoiceCard({ option, slot, selected, disabled = false, onSelect }: ChoiceCardProps) {
+  const effectiveKey = inferVisualKey(slot, option.label, option.visual_key);
+  const isStyle = effectiveKey ? STYLE_KEYS.has(effectiveKey) : false;
 
   return (
     <button
@@ -173,10 +209,10 @@ export function ChoiceCard({ option, selected, disabled = false, onSelect }: Cho
           : 'border-line-strong bg-card hover:border-indigo/60 hover:bg-[#fffefc]'
       }`}
     >
-      {isStyle && option.visual_key && <StylePreviewSvg visualKey={option.visual_key} />}
+      {isStyle && effectiveKey && <StylePreviewSvg visualKey={effectiveKey} />}
       <div className="flex items-center justify-between gap-2.5">
         <div className="flex min-w-0 items-center gap-2.5">
-          {!isStyle && <OptionIcon visualKey={option.visual_key} />}
+          {!isStyle && <OptionIcon visualKey={effectiveKey} />}
           <span className={`text-sm font-medium ${selected ? 'text-navy' : 'text-ink'}`}>
             {option.label}
           </span>

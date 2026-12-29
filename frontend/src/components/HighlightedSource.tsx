@@ -94,7 +94,9 @@ export function HighlightedSource({
 
       <div className="space-y-3 measure text-[15px] leading-[1.7] text-ink">
         {analysis.clauses.map((clause) => {
-          const items = analysis.items.filter((it) => it.clause_id === clause.id);
+          const items = analysis.items.filter(
+            (it) => it.source === 'CLIENT_MESSAGE' && it.clause_id === clause.id,
+          );
           const segments = buildClauseSegments(codePoints, clause.start, clause.end, items);
           const clauseRawText = codePoints.slice(clause.start, clause.end).join('');
           const isExcluded = Boolean(clause.excluded);

@@ -254,13 +254,14 @@ class LLMAdapter:
                 {"role": "user", "content": user_content},
             ],
         }
-        try:
+
+        async def _run_q_call() -> tuple[list[dict[str, object]], str] | None:
             async with httpx.AsyncClient(
                 timeout=self._settings.llm_total_timeout_seconds
             ) as client:
                 resp = await client.post(base_url, headers=headers, json=body)
             if resp.status_code != 200:
-                return _static()
+                return None
             content = str(resp.json()["choices"][0]["message"]["content"]).strip()
             if content.startswith("```"):
                 lines = content.splitlines()
@@ -278,5 +279,20 @@ class LLMAdapter:
                 ],
                 model_id,
             )
-        except httpx.HTTPError, KeyError, IndexError, TypeError, ValidationError, ValueError:
+
+        try:
+            result = await asyncio.wait_for(
+                _run_q_call(), timeout=self._settings.llm_total_timeout_seconds
+            )
+            return result if result is not None else _static()
+        except (
+            TimeoutError,
+            httpx.HTTPError,
+            KeyError,
+            IndexError,
+            TypeError,
+            ValidationError,
+            ValueError,
+        ):
+            logger.warning("llm_draft_questions_fallback")
             return _static()

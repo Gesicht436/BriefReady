@@ -10,24 +10,27 @@ interface RestorePageProps {
 }
 
 export function RestorePage({ config, onRestored, onGoHome }: RestorePageProps) {
-  const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
+  const [recoveryKey] = useState<string | null>(() => {
+    const rawHash = window.location.hash;
+    return rawHash.startsWith('#') && rawHash.length > 1 ? rawHash.slice(1).trim() : null;
+  });
   const [captchaToken, setCaptchaToken] = useState('');
-  const [status, setStatus] = useState<'reading' | 'restoring' | 'error'>('reading');
-  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<'reading' | 'restoring' | 'error'>(
+    recoveryKey ? 'reading' : 'error',
+  );
+  const [error, setError] = useState<string | null>(
+    recoveryKey
+      ? null
+      : 'No recovery key was found in this link. Open your full saved recovery URL.',
+  );
   const attemptedRef = useRef(false);
 
   const handleCaptchaToken = useCallback((tok: string) => setCaptchaToken(tok), []);
 
-  // Immediately read fragment and strip it from address bar (spec §3A)
+  // Immediately strip fragment from address bar after capturing it in state (spec §3A)
   useEffect(() => {
-    const rawHash = window.location.hash;
-    if (rawHash.startsWith('#') && rawHash.length > 1) {
-      const key = rawHash.slice(1).trim();
+    if (window.location.hash) {
       window.history.replaceState(null, '', '/r');
-      setRecoveryKey(key);
-    } else {
-      setStatus('error');
-      setError('No recovery key was found in this link. Open your full saved recovery URL.');
     }
   }, []);
 

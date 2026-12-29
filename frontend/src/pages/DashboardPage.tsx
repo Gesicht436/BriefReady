@@ -148,7 +148,7 @@ export function DashboardPage({ hasWorkspace, onNavigate, emptyStateNode }: Dash
                   >
                     {st.label}
                   </span>
-                  {p.has_new_answers && (
+                  {p.has_new_answers && p.state !== 'new_answers' && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-ochre-soft px-2 py-0.5 text-[11px] font-medium text-ochre-text">
                       <MessageSquareText className="h-3 w-3" aria-hidden="true" />
                       New answers

@@ -494,7 +494,7 @@ export function QuestionsPanel({
                 </p>
                 <div
                   className={`grid gap-2 ${
-                    q.options.some((o) => o.visual_key?.startsWith('style_'))
+                    q.slot === 'design_direction' || q.options.some((o) => o.visual_key?.startsWith('style_'))
                       ? 'grid-cols-2'
                       : 'grid-cols-1'
                   }`}
@@ -503,6 +503,7 @@ export function QuestionsPanel({
                     <ChoiceCard
                       key={o.id}
                       option={o}
+                      slot={q.slot}
                       selected={false}
                       disabled={true}
                       onSelect={() => {}}

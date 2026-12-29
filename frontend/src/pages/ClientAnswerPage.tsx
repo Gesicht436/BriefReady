@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   Download,
   HelpCircle,
@@ -22,10 +23,16 @@ type AnswerDraft =
   | { kind: 'NOT_SURE' };
 
 export function ClientAnswerPage() {
-  const [token, setToken] = useState<string | null>(null);
+  // Capture #token synchronously so React StrictMode double-mount never loses it
+  const [token] = useState<string | null>(() => {
+    const hash = window.location.hash;
+    return hash.startsWith('#') && hash.length > 1 ? hash.slice(1).trim() : null;
+  });
   const [view, setView] = useState<ClientAnswersView | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(Boolean(token));
+  const [error, setError] = useState<string | null>(
+    token ? null : 'No link token found. Open the full link sent by your freelancer.',
+  );
 
   const [drafts, setDrafts] = useState<Record<string, AnswerDraft>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -36,16 +43,10 @@ export function ClientAnswerPage() {
 
   const idemKeyRef = useRef<string>(crypto.randomUUID());
 
-  // Read token from fragment, strip immediately from address bar (spec §3A)
+  // Immediately strip fragment from address bar after capturing it in state (spec §3A)
   useEffect(() => {
-    const hash = window.location.hash;
-    if (hash.startsWith('#') && hash.length > 1) {
-      const tok = hash.slice(1).trim();
+    if (window.location.hash) {
       window.history.replaceState(null, '', '/c');
-      setToken(tok);
-    } else {
-      setLoading(false);
-      setError('No link token found. Open the full link sent by your freelancer.');
     }
   }, []);
 
@@ -192,25 +193,30 @@ export function ClientAnswerPage() {
               ))}
             </div>
 
-            {pdfError && (
-              <p role="alert" className="m-0 text-xs text-terracotta-text">
-                {pdfError}
-              </p>
-            )}
-
-            <button
-              type="button"
-              disabled={pdfBusy}
-              onClick={() => void handleDownloadPdf()}
-              className="inline-flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-navy px-4 py-2.5 text-sm font-medium text-canvas hover:bg-indigo disabled:opacity-50"
-            >
-              {pdfBusy ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Download className="h-4 w-4" aria-hidden="true" />
+            <div className="space-y-2.5">
+              {pdfError && (
+                <p
+                  role="alert"
+                  className="m-0 rounded-lg border border-[#eabdbd] bg-terracotta-soft px-3 py-2 text-xs text-[#7f1d1d]"
+                >
+                  {pdfError}
+                </p>
               )}
-              {pdfBusy ? 'Generating A4 PDF…' : 'Download Answer Receipt PDF'}
-            </button>
+
+              <button
+                type="button"
+                disabled={pdfBusy}
+                onClick={() => void handleDownloadPdf()}
+                className="inline-flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-navy px-4 py-2.5 text-sm font-medium text-canvas hover:bg-indigo disabled:opacity-50"
+              >
+                {pdfBusy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                )}
+                {pdfBusy ? 'Generating A4 PDF…' : 'Download Answer Receipt PDF'}
+              </button>
+            </div>
           </div>
         )}
 
@@ -237,18 +243,18 @@ export function ClientAnswerPage() {
             <div className="space-y-6">
               {view.questions.map((q, idx) => {
                 const draft = drafts[q.id];
-                const isStyle = q.options.some((o) => o.visual_key?.startsWith('style_'));
+                const isStyle = q.slot === 'design_direction' || q.options.some((o) => o.visual_key?.startsWith('style_'));
 
                 return (
                   <fieldset
                     key={q.id}
                     className="space-y-3 rounded-2xl border border-line bg-card p-5 shadow-[var(--shadow-paper)]"
                   >
-                    <legend className="px-1 font-display text-lg font-semibold leading-snug text-navy">
-                      <span className="mr-2 font-mono text-xs font-medium text-indigo">
+                    <legend className="flex items-baseline gap-2 px-1 font-display text-lg font-semibold leading-snug text-navy">
+                      <span className="font-mono text-xs font-medium text-indigo">
                         0{idx + 1}
                       </span>
-                      {q.text}
+                      <span>{q.text}</span>
                     </legend>
 
                     <div
@@ -260,6 +266,7 @@ export function ClientAnswerPage() {
                         <ChoiceCard
                           key={o.id}
                           option={o}
+                          slot={q.slot}
                           selected={draft?.kind === 'OPTION' && draft.option_id === o.id}
                           onSelect={() =>
                             setDrafts((prev) => ({
@@ -283,19 +290,34 @@ export function ClientAnswerPage() {
                             },
                           }))
                         }
-                        className={`flex min-h-[48px] w-full cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition ${
+                        className={`flex min-h-[48px] w-full cursor-pointer items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition sm:col-span-full ${
                           draft?.kind === 'TEXT'
                             ? 'border-indigo bg-indigo-soft/65 text-navy shadow-[0_0_0_2px_rgba(55,48,163,0.18)]'
                             : 'border-line-strong bg-surface/60 text-ink hover:border-indigo/60'
                         }`}
                       >
-                        <MessageSquarePlus className="h-4 w-4 shrink-0 text-indigo" aria-hidden="true" />
-                        Something else (type it)
+                        <span className="inline-flex items-center gap-2.5">
+                          <MessageSquarePlus className="h-4 w-4 shrink-0 text-indigo" aria-hidden="true" />
+                          Something else (type it)
+                        </span>
+                        <span
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                            draft?.kind === 'TEXT'
+                              ? 'border-indigo bg-indigo text-canvas'
+                              : 'border-line-strong bg-canvas'
+                          }`}
+                          aria-hidden="true"
+                        >
+                          {draft?.kind === 'TEXT' && <Check className="h-3 w-3" />}
+                        </span>
                       </button>
 
                       {draft?.kind === 'TEXT' && (
                         <div className="space-y-1 sm:col-span-full">
                           <textarea
+                            id={`other-text-${q.id}`}
+                            name={`other-text-${q.id}`}
+                            aria-label={`Custom answer for: ${q.text}`}
                             rows={3}
                             maxLength={500}
                             value={draft.text}
@@ -321,14 +343,26 @@ export function ClientAnswerPage() {
                         onClick={() =>
                           setDrafts((prev) => ({ ...prev, [q.id]: { kind: 'NOT_SURE' } }))
                         }
-                        className={`flex min-h-[48px] w-full cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition ${
+                        className={`flex min-h-[48px] w-full cursor-pointer items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition sm:col-span-full ${
                           draft?.kind === 'NOT_SURE'
                             ? 'border-ochre bg-ochre-soft/75 text-ochre-text shadow-[0_0_0_2px_rgba(154,80,6,0.18)]'
                             : 'border-line-strong bg-surface/60 text-ink-secondary hover:border-ochre/60'
                         }`}
                       >
-                        <HelpCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        Not sure yet (leave To be confirmed)
+                        <span className="inline-flex items-center gap-2.5">
+                          <HelpCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          Not sure yet (leave To be confirmed)
+                        </span>
+                        <span
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                            draft?.kind === 'NOT_SURE'
+                              ? 'border-ochre bg-ochre text-canvas'
+                              : 'border-line-strong bg-canvas'
+                          }`}
+                          aria-hidden="true"
+                        >
+                          {draft?.kind === 'NOT_SURE' && <Check className="h-3 w-3" />}
+                        </span>
                       </button>
                     </div>
                   </fieldset>

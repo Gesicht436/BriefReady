@@ -52,22 +52,31 @@ export function ProjectWorkspacePage({
 
   const handleCaptcha = useCallback((tok: string) => setCaptchaToken(tok), []);
 
-  const loadProject = useCallback(async () => {
-    if (bundledSample || !projectId) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const detail = await api.getProject(projectId);
-      setProject(detail);
-      setSelectedItemId((prev) => prev ?? detail.analysis.items[0]?.id ?? null);
-    } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : 'Could not load project. Please retry.',
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [bundledSample, projectId]);
+  const loadProject = useCallback(
+    async (silent = false) => {
+      if (bundledSample || !projectId) return;
+      if (!silent) setLoading(true);
+      setError(null);
+      try {
+        const detail = await api.getProject(projectId);
+        setProject(detail);
+        setSelectedItemId((prev) => prev ?? detail.analysis.items[0]?.id ?? null);
+      } catch (err) {
+        if (!silent) {
+          setError(
+            err instanceof ApiError ? err.message : 'Could not load project. Please retry.',
+          );
+        } else {
+          setActionError(
+            err instanceof ApiError ? err.message : 'Could not refresh project. Please retry.',
+          );
+        }
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [bundledSample, projectId],
+  );
 
   useEffect(() => {
     void loadProject();
@@ -174,7 +183,7 @@ export function ProjectWorkspacePage({
     try {
       await api.draftQuestions(project.id, csrfToken, captchaToken || 'test-pass', project.revision);
       setCaptchaReset((n) => n + 1);
-      await loadProject();
+      await loadProject(true);
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Could not draft questions.');
       setCaptchaReset((n) => n + 1);
@@ -190,7 +199,7 @@ export function ProjectWorkspacePage({
     setActionError(null);
     try {
       await api.createQuestion(project.id, csrfToken, { slot, text, options });
-      await loadProject();
+      await loadProject(true);
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Could not add question.');
     }
@@ -208,7 +217,7 @@ export function ProjectWorkspacePage({
     setActionError(null);
     try {
       await api.patchQuestion(q.id, csrfToken, { ...patch, revision: q.revision });
-      await loadProject();
+      await loadProject(true);
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Could not update question.');
     }
@@ -219,7 +228,7 @@ export function ProjectWorkspacePage({
     setActionError(null);
     try {
       await api.deleteQuestion(q.id, csrfToken);
-      await loadProject();
+      await loadProject(true);
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Could not remove question.');
     }
@@ -230,7 +239,7 @@ export function ProjectWorkspacePage({
       throw new Error('Cannot create link.');
     }
     const res = await api.createAnswerLink(project.id, csrfToken);
-    await loadProject();
+    await loadProject(true);
     return res;
   }
 
@@ -239,7 +248,7 @@ export function ProjectWorkspacePage({
     setActionError(null);
     try {
       await api.extendLink(linkId, csrfToken, expiresAtIso);
-      await loadProject();
+      await loadProject(true);
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Could not extend link.');
     }
@@ -250,7 +259,7 @@ export function ProjectWorkspacePage({
     setActionError(null);
     try {
       await api.revokeLink(linkId, csrfToken);
-      await loadProject();
+      await loadProject(true);
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Could not revoke link.');
     }
