@@ -17,7 +17,7 @@ def _configure_test_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("APP_ENV", "test")
     monkeypatch.setenv("AI_MODE", "mock")
     monkeypatch.setenv("COOKIE_SECURE", "false")
-    monkeypatch.setenv("IP_HASH_SECRET", "test-ip-hash-secret-rls")
+    monkeypatch.setenv("IP_HASH_SECRET", f"test-ip-hash-secret-rls-{uuid.uuid4().hex}")
     monkeypatch.setenv("PURGE_CRON_SECRET", "test-purge-secret-rls")
     monkeypatch.setenv("TURNSTILE_SECRET_KEY", "1x0000000000000000000000000000000AA")
     get_settings.cache_clear()
