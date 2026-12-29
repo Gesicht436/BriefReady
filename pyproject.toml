@@ -1,0 +1,18 @@
+[project]
+name = "briefready"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Gesicht436", email = "186572303+Gesicht436@users.noreply.github.com" }
+]
+requires-python = ">=3.15"
+dependencies = [
+    "fastapi>=0.170.1",
+    "numpy>=2.6.0",
+    "pandas>=3.1.2",
+    "pydantic>=2.14.4",
+    "python-dotenv>=1.2.5",
+    "scipy>=1.18.1",
+    "starlette>=1.11.2",
+]
