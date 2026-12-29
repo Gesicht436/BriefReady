@@ -22,9 +22,10 @@ type AnswerDraft =
   | { kind: 'TEXT'; text: string }
   | { kind: 'NOT_SURE' };
 
-export function ClientAnswerPage() {
+export function ClientAnswerPage({ preloadedToken }: { preloadedToken?: string } = {}) {
   // Capture #token synchronously so React StrictMode double-mount never loses it
   const [token] = useState<string | null>(() => {
+    if (preloadedToken) return preloadedToken;
     const hash = window.location.hash;
     return hash.startsWith('#') && hash.length > 1 ? hash.slice(1).trim() : null;
   });

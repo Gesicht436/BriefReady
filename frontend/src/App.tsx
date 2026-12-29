@@ -4,7 +4,7 @@ import { api, type PublicConfig } from './api/client';
 import { RecoveryModal } from './components/RecoveryModal';
 import { WorkspaceMenu } from './components/WorkspaceMenu';
 import { BUNDLED_SAMPLE_PROJECT } from './data/sampleProject';
-import { ClientAnswerPage } from './pages/ClientAnswerPage';
+import { ClientLinkRouter } from './pages/ClientLinkRouter';
 import { DashboardPage } from './pages/DashboardPage';
 import { NewProjectPage } from './pages/NewProjectPage';
 import { ProjectWorkspacePage } from './pages/ProjectWorkspacePage';
@@ -78,7 +78,7 @@ export default function App() {
   );
 
   if (route.name === 'client') {
-    return <ClientAnswerPage />;
+    return <ClientLinkRouter />;
   }
 
   return (

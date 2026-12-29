@@ -17,6 +17,7 @@ import { ChecklistPanel } from '../components/ChecklistPanel';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { HighlightedSource } from '../components/HighlightedSource';
 import { QuestionsPanel } from '../components/QuestionsPanel';
+import { ScopePanel } from '../components/ScopePanel';
 import { TurnstileWidget } from '../components/TurnstileWidget';
 
 interface ProjectWorkspacePageProps {
@@ -285,6 +286,39 @@ export function ProjectWorkspacePage({
     }
   }
 
+  async function handleLockScope() {
+    if (!project || !csrfToken || readOnly) return;
+    setActionError(null);
+    try {
+      await api.lockScopeVersion(project.id, csrfToken, project.revision);
+      await loadProject(true);
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not lock scope version.');
+    }
+  }
+
+  async function handleCreateApprovalLink(versionId: string) {
+    if (!csrfToken || readOnly) throw new Error('Cannot create approval link.');
+    const res = await api.createApprovalLink(versionId, csrfToken);
+    await loadProject(true);
+    return res;
+  }
+
+  async function handleRecordPastedApproval(
+    versionId: string,
+    replyText: string,
+    decision: 'APPROVED' | 'CHANGES_REQUESTED',
+  ) {
+    if (!csrfToken || readOnly) return;
+    setActionError(null);
+    try {
+      await api.recordPastedApproval(versionId, csrfToken, replyText, decision);
+      await loadProject(true);
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not record decision.');
+    }
+  }
+
   async function handleDeleteProject() {
     if (!project || !csrfToken || readOnly) return;
     await api.deleteProject(project.id, csrfToken);
@@ -474,15 +508,13 @@ export function ProjectWorkspacePage({
           </Tabs.Content>
 
           <Tabs.Content value="scope" className="outline-none">
-            <div className="rounded-2xl border border-dashed border-line-strong bg-card p-6 text-sm text-ink-secondary">
-              <h2 className="font-display text-lg font-semibold text-navy">
-                Immutable scope lock &amp; PDF (Stage 4)
-              </h2>
-              <p className="mt-1.5 mb-0">
-                Lock an immutable scope version, export an A4 print-white Scope PDF, and collect
-                client approval via link or pasted email reply.
-              </p>
-            </div>
+            <ScopePanel
+              project={project}
+              readOnly={readOnly}
+              onLockScope={handleLockScope}
+              onCreateApprovalLink={handleCreateApprovalLink}
+              onRecordPastedApproval={handleRecordPastedApproval}
+            />
           </Tabs.Content>
 
           <Tabs.Content value="history" className="outline-none">

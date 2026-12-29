@@ -74,6 +74,85 @@ export interface MessageSummary {
   created_at: string;
 }
 
+export interface ScopeContent {
+  version_id: string;
+  sequence: number;
+  locked_at: string;
+  project_title: string;
+  rule_version: string;
+  confirmed_inclusions: Array<{
+    id: string;
+    slot: string;
+    quote: string;
+    source: string;
+    reworded_text?: string | null;
+  }>;
+  confirmed_exclusions: Array<{
+    id: string;
+    slot: string;
+    quote: string;
+    source: string;
+  }>;
+  unclear_items: Array<{
+    id: string;
+    slot: string;
+    quote: string;
+    reason: string;
+    source: string;
+  }>;
+  to_be_confirmed: string[];
+  proposed_by_freelancer: AddedItem[];
+  dates: Array<{
+    quote: string;
+    status: string;
+    reason?: string | null;
+    source: string;
+  }>;
+  responsibilities: Array<{
+    quote: string;
+    status: string;
+    reason?: string | null;
+    source: string;
+  }>;
+  checklist: Array<{
+    label: string;
+    source: string;
+    ticked: boolean;
+  }>;
+  files_mentioned: string[];
+}
+
+export interface ApprovalSummary {
+  id: string;
+  method: 'LINK' | 'PASTED_REPLY';
+  decision: 'APPROVED' | 'CHANGES_REQUESTED';
+  comment: string | null;
+  created_at: string;
+}
+
+export interface ScopeVersion {
+  id: string;
+  sequence: number;
+  content: ScopeContent;
+  created_at: string;
+  approvals: ApprovalSummary[];
+  open_approval_link: { id: string; expires_at: string } | null;
+}
+
+export interface ClientApprovalView {
+  project_title: string;
+  sequence: number;
+  content: ScopeContent;
+  expires_at: string;
+  notice: string;
+}
+
+export interface SubmitClientApprovalResponse {
+  decided_at: string;
+  decision: 'APPROVED' | 'CHANGES_REQUESTED';
+  comment: string | null;
+}
+
 export interface Analysis {
   source_text: string;
   mode: 'model' | 'rules';
@@ -126,6 +205,7 @@ export interface ProjectDetail {
   questions: Question[];
   links: LinkSummary[];
   messages: MessageSummary[];
+  scope_versions: ScopeVersion[];
 }
 
 export interface ClientAnswersView {
@@ -422,5 +502,52 @@ export const api = {
         'Idempotency-Key': idempotencyKey,
       },
       body: JSON.stringify({ answers }),
+    }),
+  lockScopeVersion: (projectId: string, csrfToken: string, revision: number) =>
+    requestJson<ScopeVersion>(`/api/projects/${projectId}/scope-versions`, {
+      method: 'POST',
+      headers: { 'X-CSRF-Token': csrfToken },
+      body: JSON.stringify({ revision }),
+    }),
+  createApprovalLink: (versionId: string, csrfToken: string) =>
+    requestJson<{ id: string; url: string; expires_at: string }>(
+      `/api/scope-versions/${versionId}/approval-links`,
+      {
+        method: 'POST',
+        headers: { 'X-CSRF-Token': csrfToken },
+      },
+    ),
+  recordPastedApproval: (
+    versionId: string,
+    csrfToken: string,
+    replyText: string,
+    decision: 'APPROVED' | 'CHANGES_REQUESTED',
+  ) =>
+    requestJson<ApprovalSummary>(`/api/scope-versions/${versionId}/approvals`, {
+      method: 'POST',
+      headers: { 'X-CSRF-Token': csrfToken },
+      body: JSON.stringify({ reply_text: replyText, decision }),
+    }),
+  clientGetLinkPurpose: (linkToken: string) =>
+    requestJson<{ purpose: 'ANSWER' | 'APPROVE_SCOPE' }>('/api/client/link', {
+      headers: { Authorization: `Bearer ${linkToken}` },
+    }),
+  clientGetApproval: (linkToken: string) =>
+    requestJson<ClientApprovalView>('/api/client/approval', {
+      headers: { Authorization: `Bearer ${linkToken}` },
+    }),
+  clientSubmitApproval: (
+    linkToken: string,
+    idempotencyKey: string,
+    decision: 'APPROVED' | 'CHANGES_REQUESTED',
+    comment?: string,
+  ) =>
+    requestJson<SubmitClientApprovalResponse>('/api/client/approval', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${linkToken}`,
+        'Idempotency-Key': idempotencyKey,
+      },
+      body: JSON.stringify({ decision, comment: comment || null }),
     }),
 };

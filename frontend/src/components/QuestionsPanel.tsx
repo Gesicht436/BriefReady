@@ -614,7 +614,13 @@ export function QuestionsPanel({
             <Dialog.Description className="mt-1.5 text-sm text-ink-secondary">
               Copy and email this link to your client. It is shown <strong>only once</strong>,
               contains a frozen copy of your approved questions, and expires on{' '}
-              {newLinkExp ? new Date(newLinkExp).toLocaleDateString('en-IN') : 'in 30 days'}.
+              {newLinkExp
+                ? new Date(newLinkExp).toLocaleDateString('en-IN', {
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric',
+                  })
+                : 'in 30 days'}.
             </Dialog.Description>
             <div className="mt-4 rounded-lg border border-line-strong bg-surface p-3 font-mono text-xs break-all text-navy">
               {newLinkUrl}
