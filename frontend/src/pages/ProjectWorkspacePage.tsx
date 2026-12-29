@@ -11,15 +11,18 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, api, type ChecklistItem, type GatedItem, type ProjectDetail } from '../api/client';
+import { ApiError, api, type ChecklistItem, type GatedItem, type ProjectDetail, type PublicConfig, type Question } from '../api/client';
 import { BriefEditorPanel } from '../components/BriefEditorPanel';
 import { ChecklistPanel } from '../components/ChecklistPanel';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { HighlightedSource } from '../components/HighlightedSource';
+import { QuestionsPanel } from '../components/QuestionsPanel';
+import { TurnstileWidget } from '../components/TurnstileWidget';
 
 interface ProjectWorkspacePageProps {
   projectId?: string;
   bundledSample?: ProjectDetail;
+  config?: PublicConfig | null;
   csrfToken: string | null;
   onBack: () => void;
   onDeleted?: () => void;
@@ -28,6 +31,7 @@ interface ProjectWorkspacePageProps {
 export function ProjectWorkspacePage({
   projectId,
   bundledSample,
+  config,
   csrfToken,
   onBack,
   onDeleted,
@@ -43,6 +47,10 @@ export function ProjectWorkspacePage({
   const [activeTab, setActiveTab] = useState('brief');
   const [prefillManual, setPrefillManual] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [captchaReset, setCaptchaReset] = useState(0);
+
+  const handleCaptcha = useCallback((tok: string) => setCaptchaToken(tok), []);
 
   const loadProject = useCallback(async () => {
     if (bundledSample || !projectId) return;
@@ -157,6 +165,114 @@ export function ProjectWorkspacePage({
       } else {
         setActionError(err instanceof ApiError ? err.message : 'Could not update checklist item.');
       }
+    }
+  }
+
+  async function handleDraftQuestions() {
+    if (!project || !csrfToken || readOnly) return;
+    setActionError(null);
+    try {
+      await api.draftQuestions(project.id, csrfToken, captchaToken || 'test-pass', project.revision);
+      setCaptchaReset((n) => n + 1);
+      await loadProject();
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not draft questions.');
+      setCaptchaReset((n) => n + 1);
+    }
+  }
+
+  async function handleCreateQuestion(
+    slot: string,
+    text: string,
+    options: Array<{ label: string }>,
+  ) {
+    if (!project || !csrfToken || readOnly) return;
+    setActionError(null);
+    try {
+      await api.createQuestion(project.id, csrfToken, { slot, text, options });
+      await loadProject();
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not add question.');
+    }
+  }
+
+  async function handleUpdateQuestion(
+    q: Question,
+    patch: {
+      text?: string;
+      options?: Array<{ id?: string; label: string; visual_key?: string | null }>;
+      approved?: boolean;
+    },
+  ) {
+    if (!csrfToken || readOnly) return;
+    setActionError(null);
+    try {
+      await api.patchQuestion(q.id, csrfToken, { ...patch, revision: q.revision });
+      await loadProject();
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not update question.');
+    }
+  }
+
+  async function handleDeleteQuestion(q: Question) {
+    if (!csrfToken || readOnly) return;
+    setActionError(null);
+    try {
+      await api.deleteQuestion(q.id, csrfToken);
+      await loadProject();
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not remove question.');
+    }
+  }
+
+  async function handleCreateLink() {
+    if (!project || !csrfToken || readOnly) {
+      throw new Error('Cannot create link.');
+    }
+    const res = await api.createAnswerLink(project.id, csrfToken);
+    await loadProject();
+    return res;
+  }
+
+  async function handleExtendLink(linkId: string, expiresAtIso: string) {
+    if (!csrfToken || readOnly) return;
+    setActionError(null);
+    try {
+      await api.extendLink(linkId, csrfToken, expiresAtIso);
+      await loadProject();
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not extend link.');
+    }
+  }
+
+  async function handleRevokeLink(linkId: string) {
+    if (!csrfToken || readOnly) return;
+    setActionError(null);
+    try {
+      await api.revokeLink(linkId, csrfToken);
+      await loadProject();
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not revoke link.');
+    }
+  }
+
+  async function handlePasteReply(replyText: string) {
+    if (!project || !csrfToken || readOnly) return;
+    setActionError(null);
+    try {
+      const updated = await api.postReplyMessage(
+        project.id,
+        csrfToken,
+        captchaToken || 'test-pass',
+        replyText,
+        project.revision,
+      );
+      setProject(updated);
+      setCaptchaReset((n) => n + 1);
+      setActiveTab('brief');
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not analyse reply.');
+      setCaptchaReset((n) => n + 1);
     }
   }
 
@@ -325,15 +441,27 @@ export function ProjectWorkspacePage({
           </Tabs.Content>
 
           <Tabs.Content value="questions" className="outline-none">
-            <div className="rounded-2xl border border-dashed border-line-strong bg-card p-6 text-sm text-ink-secondary">
-              <h2 className="font-display text-lg font-semibold text-navy">
-                Client choice-card questions (Stage 3)
-              </h2>
-              <p className="mt-1.5 mb-0">
-                Draft prioritised questions for every Unclear and Missing slot, edit options,
-                approve, and share a one-time link with rich illustrated choice cards.
-              </p>
-            </div>
+            {config && !readOnly && (
+              <TurnstileWidget
+                siteKey={config.turnstile_site_key}
+                onToken={handleCaptcha}
+                resetSignal={captchaReset}
+              />
+            )}
+            <QuestionsPanel
+              projectTitle={project.title}
+              questions={project.questions}
+              links={project.links}
+              readOnly={readOnly}
+              onDraft={handleDraftQuestions}
+              onCreateQuestion={handleCreateQuestion}
+              onUpdateQuestion={handleUpdateQuestion}
+              onDeleteQuestion={handleDeleteQuestion}
+              onCreateLink={handleCreateLink}
+              onExtendLink={handleExtendLink}
+              onRevokeLink={handleRevokeLink}
+              onPasteReply={handlePasteReply}
+            />
           </Tabs.Content>
 
           <Tabs.Content value="scope" className="outline-none">

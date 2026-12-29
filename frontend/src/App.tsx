@@ -4,6 +4,7 @@ import { api, type PublicConfig } from './api/client';
 import { RecoveryModal } from './components/RecoveryModal';
 import { WorkspaceMenu } from './components/WorkspaceMenu';
 import { BUNDLED_SAMPLE_PROJECT } from './data/sampleProject';
+import { ClientAnswerPage } from './pages/ClientAnswerPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { NewProjectPage } from './pages/NewProjectPage';
 import { ProjectWorkspacePage } from './pages/ProjectWorkspacePage';
@@ -75,6 +76,10 @@ export default function App() {
       onProjectCreated={(created) => navigate(`/p/${created.id}`)}
     />
   );
+
+  if (route.name === 'client') {
+    return <ClientAnswerPage />;
+  }
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
@@ -163,6 +168,7 @@ export default function App() {
         {route.name === 'project' && (
           <ProjectWorkspacePage
             projectId={route.id}
+            config={config}
             csrfToken={csrfToken}
             onBack={() => navigate('/')}
             onDeleted={() => navigate('/', { replace: true })}

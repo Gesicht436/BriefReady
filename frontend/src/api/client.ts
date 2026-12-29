@@ -40,6 +40,40 @@ export interface ChecklistItem {
   revision: number;
 }
 
+export interface QuestionOption {
+  id: string;
+  label: string;
+  concrete: boolean;
+  visual_key?: string | null;
+}
+
+export interface Question {
+  id: string;
+  slot: string;
+  text: string;
+  rank: number;
+  options: QuestionOption[];
+  approved: boolean;
+  revision: number;
+}
+
+export interface LinkSummary {
+  id: string;
+  purpose: string;
+  expires_at: string;
+  revoked_at: string | null;
+  consumed_at: string | null;
+  receipt_id: string | null;
+  created_at: string;
+}
+
+export interface MessageSummary {
+  id: string;
+  kind: string;
+  body: string;
+  created_at: string;
+}
+
 export interface Analysis {
   source_text: string;
   mode: 'model' | 'rules';
@@ -89,6 +123,36 @@ export interface ProjectDetail {
   state: string;
   analysis: Analysis;
   checklist_items: ChecklistItem[];
+  questions: Question[];
+  links: LinkSummary[];
+  messages: MessageSummary[];
+}
+
+export interface ClientAnswersView {
+  project_title: string;
+  expires_at: string;
+  questions: Array<{
+    id: string;
+    slot: string;
+    text: string;
+    rank: number;
+    options: QuestionOption[];
+  }>;
+  notice: string;
+}
+
+export interface ReceiptAnswerItem {
+  question_id: string;
+  question: string;
+  kind: string;
+  answer: string;
+}
+
+export interface SubmitClientAnswersResponse {
+  receipt_id: string;
+  submitted_at: string;
+  project_title: string;
+  answers: ReceiptAnswerItem[];
 }
 
 export interface ApiErrorPayload {
@@ -268,5 +332,95 @@ export const api = {
       method: 'PATCH',
       headers: { 'X-CSRF-Token': csrfToken },
       body: JSON.stringify(body),
+    }),
+  draftQuestions: (projectId: string, csrfToken: string, captchaToken: string, revision: number) =>
+    requestJson<Question[]>(`/api/projects/${projectId}/questions/draft`, {
+      method: 'POST',
+      headers: { 'X-CSRF-Token': csrfToken, 'X-Captcha-Token': captchaToken },
+      body: JSON.stringify({ revision }),
+    }),
+  createQuestion: (
+    projectId: string,
+    csrfToken: string,
+    body: { slot: string; text: string; options: Array<{ label: string }> },
+  ) =>
+    requestJson<Question>(`/api/projects/${projectId}/questions`, {
+      method: 'POST',
+      headers: { 'X-CSRF-Token': csrfToken },
+      body: JSON.stringify(body),
+    }),
+  patchQuestion: (
+    questionId: string,
+    csrfToken: string,
+    body: {
+      text?: string;
+      options?: Array<{ id?: string; label: string; visual_key?: string | null }>;
+      approved?: boolean;
+      revision: number;
+    },
+  ) =>
+    requestJson<Question>(`/api/questions/${questionId}`, {
+      method: 'PATCH',
+      headers: { 'X-CSRF-Token': csrfToken },
+      body: JSON.stringify(body),
+    }),
+  deleteQuestion: (questionId: string, csrfToken: string) =>
+    requestVoid(`/api/questions/${questionId}`, {
+      method: 'DELETE',
+      headers: { 'X-CSRF-Token': csrfToken },
+    }),
+  createAnswerLink: (projectId: string, csrfToken: string) =>
+    requestJson<{ id: string; url: string; expires_at: string; question_count: number }>(
+      `/api/projects/${projectId}/answer-links`,
+      {
+        method: 'POST',
+        headers: { 'X-CSRF-Token': csrfToken },
+        body: JSON.stringify({}),
+      },
+    ),
+  extendLink: (linkId: string, csrfToken: string, expiresAtIso: string) =>
+    requestJson<LinkSummary>(`/api/links/${linkId}`, {
+      method: 'PATCH',
+      headers: { 'X-CSRF-Token': csrfToken },
+      body: JSON.stringify({ expires_at: expiresAtIso }),
+    }),
+  revokeLink: (linkId: string, csrfToken: string) =>
+    requestVoid(`/api/links/${linkId}`, {
+      method: 'DELETE',
+      headers: { 'X-CSRF-Token': csrfToken },
+    }),
+  postReplyMessage: (
+    projectId: string,
+    csrfToken: string,
+    captchaToken: string,
+    text: string,
+    revision: number,
+  ) =>
+    requestJson<ProjectDetail>(`/api/projects/${projectId}/messages`, {
+      method: 'POST',
+      headers: { 'X-CSRF-Token': csrfToken, 'X-Captcha-Token': captchaToken },
+      body: JSON.stringify({ kind: 'REPLY', text, revision }),
+    }),
+  clientGetAnswers: (linkToken: string) =>
+    requestJson<ClientAnswersView>('/api/client/answers', {
+      headers: { Authorization: `Bearer ${linkToken}` },
+    }),
+  clientSubmitAnswers: (
+    linkToken: string,
+    idempotencyKey: string,
+    answers: Array<{
+      question_id: string;
+      kind: 'OPTION' | 'TEXT' | 'NOT_SURE';
+      option_id?: string;
+      text?: string;
+    }>,
+  ) =>
+    requestJson<SubmitClientAnswersResponse>('/api/client/answers', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${linkToken}`,
+        'Idempotency-Key': idempotencyKey,
+      },
+      body: JSON.stringify({ answers }),
     }),
 };

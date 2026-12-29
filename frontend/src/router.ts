@@ -5,13 +5,15 @@ export type Route =
   | { name: 'new' }
   | { name: 'project'; id: string }
   | { name: 'restore' }
-  | { name: 'sample' };
+  | { name: 'sample' }
+  | { name: 'client' };
 
 export function parseRoute(pathname: string): Route {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/') return { name: 'dashboard' };
   if (clean === '/new') return { name: 'new' };
   if (clean === '/r') return { name: 'restore' };
+  if (clean === '/c') return { name: 'client' };
   if (clean === '/sample') return { name: 'sample' };
   const projMatch = clean.match(/^\/p\/([0-9a-fA-F-]+)$/);
   if (projMatch && projMatch[1]) return { name: 'project', id: projMatch[1] };

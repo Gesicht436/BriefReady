@@ -91,6 +91,16 @@ function ItemCard({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge kind={badgeKind} />
+            {item.source === 'CLIENT_LINK' && (
+              <span className="rounded-full border border-[#c5c2eb] bg-indigo-soft px-2 py-0.5 font-mono text-[10px] font-medium text-indigo">
+                Client link
+              </span>
+            )}
+            {item.source === 'PASTED_REPLY' && (
+              <span className="rounded-full border border-line-strong bg-surface px-2 py-0.5 font-mono text-[10px] font-medium text-ink-secondary">
+                Pasted reply
+              </span>
+            )}
             {item.reworded_text && (
               <span className="rounded-full border border-line bg-indigo-soft px-2 py-0.5 font-mono text-[10px] font-medium text-indigo">
                 Added by us
