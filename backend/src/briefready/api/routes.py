@@ -17,11 +17,15 @@ from briefready.api.deps import (
 )
 from briefready.api.schemas import (
     AddManualItemRequest,
+    ApprovalSummarySchema,
     ChecklistItemSchema,
     ClientAnswersViewResponse,
+    ClientApprovalViewResponse,
+    ClientLinkPurposeResponse,
     ConfigResponse,
     CreateAnswerLinkRequest,
     CreateAnswerLinkResponse,
+    CreateApprovalLinkResponse,
     CreateChecklistItemRequest,
     CreateProjectRequest,
     CreateQuestionRequest,
@@ -30,6 +34,7 @@ from briefready.api.schemas import (
     ExcludeClauseRequest,
     HealthResponse,
     LinkUpdatedResponse,
+    LockScopeRequest,
     PatchChecklistItemRequest,
     PatchItemRequest,
     PatchLinkRequest,
@@ -39,12 +44,16 @@ from briefready.api.schemas import (
     ProjectListResponse,
     PurgeResponse,
     QuestionSchema,
+    RecordPastedApprovalRequest,
     RestoreWorkspaceRequest,
     RestoreWorkspaceResponse,
     RotateRecoveryLinkRequest,
     RotateRecoveryLinkResponse,
+    ScopeVersionSchema,
     SubmitClientAnswersRequest,
     SubmitClientAnswersResponse,
+    SubmitClientApprovalRequest,
+    SubmitClientApprovalResponse,
     WorkspaceCreateResponse,
     WorkspaceInfoResponse,
 )
@@ -79,6 +88,14 @@ from briefready.services.stage3 import (
     submit_client_answers,
     update_link_expiry,
     update_question,
+)
+from briefready.services.stage4 import (
+    create_approval_link,
+    get_client_approval_view,
+    lock_scope_version,
+    lookup_client_link_purpose,
+    record_pasted_approval,
+    submit_client_approval,
 )
 from briefready.services.workspace import (
     delete_workspace_permanently,
@@ -772,6 +789,143 @@ def client_submit_answers(
     except (LinkGoneError, IdempotencyConflictError, ValidationDomainError) as exc:
         raise _handle_domain_err(exc) from exc
     return SubmitClientAnswersResponse.model_validate(receipt)
+
+
+@router.post(
+    "/projects/{project_id}/scope-versions",
+    response_model=ScopeVersionSchema,
+    status_code=status.HTTP_201_CREATED,
+)
+def post_scope_version(
+    project_id: uuid.UUID,
+    request: Request,
+    payload: LockScopeRequest,
+) -> ScopeVersionSchema:
+    auth = require_workspace(request, require_csrf=True)
+    enforce_rate_limit(f"write_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
+    try:
+        with db_session() as s:
+            sv = lock_scope_version(
+                s,
+                workspace_id=auth.workspace_id,
+                project_id=project_id,
+                expected_revision=payload.revision,
+            )
+    except (RevisionConflictError, NotFoundError) as exc:
+        raise _handle_domain_err(exc) from exc
+    return ScopeVersionSchema.model_validate(sv)
+
+
+@router.post(
+    "/scope-versions/{version_id}/approval-links",
+    response_model=CreateApprovalLinkResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def post_approval_link(
+    version_id: uuid.UUID,
+    request: Request,
+) -> CreateApprovalLinkResponse:
+    auth = require_workspace(request, require_csrf=True)
+    enforce_rate_limit(f"write_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
+    settings = get_settings()
+    origin = request.headers.get("origin") or settings.app_origin
+    try:
+        with db_session() as s:
+            created = create_approval_link(
+                s,
+                workspace_id=auth.workspace_id,
+                version_id=version_id,
+                origin=origin,
+            )
+    except NotFoundError as exc:
+        raise _handle_domain_err(exc) from exc
+    return CreateApprovalLinkResponse.model_validate(created)
+
+
+@router.post(
+    "/scope-versions/{version_id}/approvals",
+    response_model=ApprovalSummarySchema,
+    status_code=status.HTTP_201_CREATED,
+)
+def post_pasted_approval(
+    version_id: uuid.UUID,
+    request: Request,
+    payload: RecordPastedApprovalRequest,
+) -> ApprovalSummarySchema:
+    auth = require_workspace(request, require_csrf=True)
+    enforce_rate_limit(f"write_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
+    try:
+        with db_session() as s:
+            ap = record_pasted_approval(
+                s,
+                workspace_id=auth.workspace_id,
+                version_id=version_id,
+                reply_text=payload.reply_text,
+                decision=payload.decision,
+            )
+    except (NotFoundError, ValidationDomainError) as exc:
+        raise _handle_domain_err(exc) from exc
+    return ApprovalSummarySchema.model_validate(ap)
+
+
+@router.get("/client/link", response_model=ClientLinkPurposeResponse)
+def client_get_link_purpose(request: Request) -> ClientLinkPurposeResponse:
+    settings = get_settings()
+    ip_hash = get_client_ip_hash(request, settings)
+    enforce_rate_limit(f"client_view:{ip_hash}", limit=30, window_seconds=60)
+    raw_token = _extract_bearer_token(request)
+    try:
+        with db_session() as s:
+            purpose = lookup_client_link_purpose(s, raw_token=raw_token)
+    except LinkGoneError as exc:
+        raise _handle_domain_err(exc) from exc
+    return ClientLinkPurposeResponse.model_validate({"purpose": purpose})
+
+
+@router.get("/client/approval", response_model=ClientApprovalViewResponse)
+def client_get_approval(request: Request) -> ClientApprovalViewResponse:
+    settings = get_settings()
+    ip_hash = get_client_ip_hash(request, settings)
+    enforce_rate_limit(f"client_view:{ip_hash}", limit=30, window_seconds=60)
+    raw_token = _extract_bearer_token(request)
+    try:
+        with db_session() as s:
+            view = get_client_approval_view(s, raw_token=raw_token)
+    except LinkGoneError as exc:
+        raise _handle_domain_err(exc) from exc
+    return ClientApprovalViewResponse.model_validate(view)
+
+
+@router.post("/client/approval", response_model=SubmitClientApprovalResponse)
+def client_submit_approval(
+    request: Request,
+    payload: SubmitClientApprovalRequest,
+) -> SubmitClientApprovalResponse:
+    settings = get_settings()
+    ip_hash = get_client_ip_hash(request, settings)
+    enforce_rate_limit(f"client_submit:{ip_hash}", limit=5, window_seconds=60)
+    raw_token = _extract_bearer_token(request)
+    idem_key = request.headers.get("idempotency-key", "").strip()
+    if not idem_key or len(idem_key) > 128:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "missing_idempotency_key",
+                "message": "Idempotency-Key header is required.",
+            },
+        )
+    try:
+        with db_session() as s:
+            result = submit_client_approval(
+                s,
+                raw_token=raw_token,
+                idempotency_key=idem_key,
+                decision=payload.decision,
+                comment=payload.comment,
+            )
+    except (LinkGoneError, IdempotencyConflictError, ValidationDomainError) as exc:
+        raise _handle_domain_err(exc) from exc
+    return SubmitClientApprovalResponse.model_validate(result)
 
 
 @router.post("/internal/purge", response_model=PurgeResponse)

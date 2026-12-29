@@ -2,7 +2,15 @@
 
 All notable changes to BriefReady are recorded here by build stage.
 
-## Stage 3 — Questions, Client Link, Choice Cards & Answer Receipt PDF
+## Stage 4 — Scope Lock, Final PDF & Approvals
+- Added `services/stage4.py` and Stage 4 API endpoints: atomic immutable scope version locking (`POST /api/projects/{id}/scope-versions`, revoking older unused `APPROVE_SCOPE` links), 30-day approval links (`POST /api/scope-versions/{id}/approval-links`), manual pasted-reply approval recording (`POST /api/scope-versions/{id}/approvals`), unified link-purpose check (`GET /api/client/link`), and offline-safe approval submission (`GET`/`POST /api/client/approval` with `Idempotency-Key`, required comment when requesting changes, `409`/`410`).
+- Extended `load_full_project` with `scope_versions`, nested `approvals`, open approval link metadata, and accurate project states (`approved` / `locked` / `new_answers` / `waiting` / `draft`).
+- Added strict live Postgres integration tests (`backend/tests/test_stage4_flow.py`): immutability after edits, auto-revocation of prior unused approval links on newer version lock, cross-workspace `404`, offline approval `Idempotency-Key` replay/`409`/`410`, required comment validation, and `PASTED_REPLY` approval recording.
+- Built lazy-loaded A4 print-white **Final Scope PDF** (`frontend/src/pdf/ScopePdf.tsx`, `<slug>-scope-v<seq>.pdf`) from immutable `scope_versions.content` JSON with prominent open/`To be confirmed` callout and separate **"Proposed by the freelancer"** section.
+- Built `ScopePanel.tsx`, unified StrictMode-safe `/c#` `ClientLinkRouter.tsx`, and phone-first `ClientApprovalPage.tsx` (2-button decision selector, nothing preselected, required comment for `Request changes`, PDF download, receipt view).
+- Unified link-expiry date formatting (`28 Jan 2027`) in `QuestionsPanel.tsx` and verified all Stage 4 flows + PDF rendering live in Chrome (6/6 PASS, 0 CSP/WASM/font errors).
+
+## Stage 3 — Questions, Client Link, Choice Cards & Answer Receipt PDF (tagged `stage-3`)
 - Added pure `domain/questions.py` (canonical slot ordering, price stripping, deduplication, concrete/open flagging, deterministic static fallback question library, typed `Something else` answer gating with zero LLM calls, contradiction detection).
 - Added `draft_questions()` to `adapters/llm.py` with static-library fallback and `services/stage3.py` orchestrating question drafting/CRUD, frozen single-open `ANSWER` links (atomically revoking previous open links), offline-safe client submissions (`Idempotency-Key` + `payload_hash` replay / `409` / `410`), contradiction marking (both items `UNCLEAR`), and pasted email `REPLY` ingestion (`PASTED_REPLY`).
 - Added all Stage 3 API routes (`/questions/draft`, `/questions`, `/answer-links`, `/links/{id}`, `/messages`, `GET`/`POST /api/client/answers`) and extended project detail responses with `questions`, `links` metadata, `messages`, and multi-message item quotes (`CLIENT_LINK` / `PASTED_REPLY`).

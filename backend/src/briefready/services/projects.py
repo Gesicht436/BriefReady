@@ -395,9 +395,92 @@ def load_full_project(
         for mr in msg_rows
     ]
 
+    sv_rows = list(
+        session.execute(
+            text(
+                """
+                SELECT id, sequence, content, created_at
+                FROM scope_versions
+                WHERE project_id = :pid
+                ORDER BY sequence DESC
+                """
+            ),
+            {"pid": project_id},
+        ).mappings()
+    )
+    ap_rows = list(
+        session.execute(
+            text(
+                """
+                SELECT id, scope_version_id, method, decision, comment, created_at
+                FROM approvals
+                WHERE project_id = :pid
+                ORDER BY created_at DESC
+                """
+            ),
+            {"pid": project_id},
+        ).mappings()
+    )
+    ap_link_rows = list(
+        session.execute(
+            text(
+                """
+                SELECT id, scope_version_id, expires_at
+                FROM links
+                WHERE project_id = :pid
+                  AND purpose = 'APPROVE_SCOPE'
+                  AND revoked_at IS NULL
+                  AND consumed_at IS NULL
+                """
+            ),
+            {"pid": project_id},
+        ).mappings()
+    )
+    ap_by_sv: dict[str, list[dict[str, Any]]] = {}
+    for ap in ap_rows:
+        sv_key = str(ap["scope_version_id"])
+        ap_by_sv.setdefault(sv_key, []).append(
+            {
+                "id": str(ap["id"]),
+                "method": str(ap["method"]),
+                "decision": str(ap["decision"]),
+                "comment": ap["comment"],
+                "created_at": ap["created_at"].isoformat(),
+            }
+        )
+    open_ap_link_by_sv = {
+        str(r["scope_version_id"]): {
+            "id": str(r["id"]),
+            "expires_at": r["expires_at"].isoformat(),
+        }
+        for r in ap_link_rows
+    }
+    scope_versions = [
+        {
+            "id": str(sv["id"]),
+            "sequence": int(sv["sequence"]),
+            "content": dict(sv["content"]),
+            "created_at": sv["created_at"].isoformat(),
+            "approvals": ap_by_sv.get(str(sv["id"]), []),
+            "open_approval_link": open_ap_link_by_sv.get(str(sv["id"])),
+        }
+        for sv in sv_rows
+    ]
+
+    is_approved = any(ap["decision"] == "APPROVED" for ap in ap_rows)
+    has_version = len(scope_versions) > 0
     has_answers = any(lk["purpose"] == "ANSWER" and lk["consumed_at"] is not None for lk in links)
     has_open_link = any(lk["revoked_at"] is None and lk["consumed_at"] is None for lk in links)
-    state = "new_answers" if has_answers else ("waiting" if has_open_link else "draft")
+    if is_approved:
+        state = "approved"
+    elif has_version:
+        state = "locked"
+    elif has_answers:
+        state = "new_answers"
+    elif has_open_link:
+        state = "waiting"
+    else:
+        state = "draft"
 
     return {
         "id": str(proj["id"]),
@@ -420,6 +503,7 @@ def load_full_project(
         "questions": questions,
         "links": links,
         "messages": messages,
+        "scope_versions": scope_versions,
     }
 
 

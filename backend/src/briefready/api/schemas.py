@@ -183,6 +183,66 @@ class MessageSummarySchema(StrictModel):
     created_at: str
 
 
+class ApprovalSummarySchema(StrictModel):
+    id: str
+    method: Literal["LINK", "PASTED_REPLY"]
+    decision: Literal["APPROVED", "CHANGES_REQUESTED"]
+    comment: str | None = None
+    created_at: str
+
+
+class OpenApprovalLinkSchema(StrictModel):
+    id: str
+    expires_at: str
+
+
+class ScopeVersionSchema(StrictModel):
+    id: str
+    sequence: int
+    content: dict[str, Any]
+    created_at: str
+    approvals: list[ApprovalSummarySchema] = Field(default_factory=list)
+    open_approval_link: OpenApprovalLinkSchema | None = None
+
+
+class LockScopeRequest(StrictModel):
+    revision: int = Field(ge=1)
+
+
+class CreateApprovalLinkResponse(StrictModel):
+    id: str
+    url: str
+    expires_at: str
+
+
+class RecordPastedApprovalRequest(StrictModel):
+    reply_text: str = Field(min_length=1, max_length=10_000)
+    decision: Literal["APPROVED", "CHANGES_REQUESTED"]
+
+
+class ClientLinkPurposeResponse(StrictModel):
+    purpose: Literal["ANSWER", "APPROVE_SCOPE"]
+
+
+class ClientApprovalViewResponse(StrictModel):
+    project_title: str
+    sequence: int
+    content: dict[str, Any]
+    expires_at: str
+    notice: str
+
+
+class SubmitClientApprovalRequest(StrictModel):
+    decision: Literal["APPROVED", "CHANGES_REQUESTED"]
+    comment: str | None = Field(default=None, max_length=2000)
+
+
+class SubmitClientApprovalResponse(StrictModel):
+    decided_at: str
+    decision: Literal["APPROVED", "CHANGES_REQUESTED"]
+    comment: str | None = None
+
+
 class ProjectDetailResponse(StrictModel):
     id: str
     title: str
@@ -194,6 +254,7 @@ class ProjectDetailResponse(StrictModel):
     questions: list[QuestionSchema] = Field(default_factory=list)
     links: list[LinkSummarySchema] = Field(default_factory=list)
     messages: list[MessageSummarySchema] = Field(default_factory=list)
+    scope_versions: list[ScopeVersionSchema] = Field(default_factory=list)
 
 
 class DraftQuestionsRequest(StrictModel):
