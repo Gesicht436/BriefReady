@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: briefready-postgres
+    environment:
+      POSTGRES_DB: briefready
+      POSTGRES_USER: briefready_owner
+      POSTGRES_PASSWORD: briefready_owner_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - briefready_pgdata:/var/lib/postgresql/data
+      - ./backend/db-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U briefready_owner -d briefready"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  briefready_pgdata:

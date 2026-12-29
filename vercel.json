@@ -1,0 +1,23 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "app": {
+      "root": ".",
+      "runtime": "container",
+      "entrypoint": "Dockerfile"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": { "service": "app" }
+    }
+  ],
+  "schedules": [
+    {
+      "schedule": "0 3 * * *",
+      "path": "/api/internal/purge",
+      "method": "POST"
+    }
+  ]
+}
