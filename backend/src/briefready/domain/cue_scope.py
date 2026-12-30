@@ -27,7 +27,10 @@ _STOP_STARTERS = frozenset(
 )
 
 # Clause-level leading conditions apply to the whole clause
-_CLAUSE_WIDE_PREFIX_RE = re.compile(r"^\s*(?:if|unless|depending|once)\b", re.IGNORECASE)
+_CLAUSE_WIDE_PREFIX_RE = re.compile(
+    r"^\s*(?:if|unless|depending|once|as\s+long\s+as|provided\s+that|assuming)\b",
+    re.IGNORECASE,
+)
 
 # Exceptions that must NOT trigger cue rules
 EXCEPTION_PHRASES: tuple[str, ...] = (
@@ -161,6 +164,8 @@ ATTACHMENT_REF_PHRASES: tuple[str, ...] = (
     "in the attachment",
     "in the attached",
     "see the attachment",
+    "the attachment",
+    "an attachment",
     "attached",
 )
 
@@ -256,8 +261,8 @@ def _build_segment(idx: int, start: int, end: int, text: str, connector_before: 
     conditions = tuple(find_phrases(text, CONDITION_PHRASES))
     negations = tuple(find_phrases(text, NEGATION_PHRASES))
     quantifiers = tuple(find_phrases(text, VAGUE_QUANTIFIER_PHRASES))
-    words = re.findall(r"[A-Za-z0-9']+", text)
-    # Standalone cue like ", maybe" or ", probably"
+    words = re.findall(r"[A-Za-z0-9']+", normalize_apostrophes(text))
+    # Standalone cue like ", maybe" or ", probably" (or ", don't know")
     cue_tokens = set()
     for grp in (hedges, conditions, non_answers):
         for p in grp:
@@ -287,14 +292,14 @@ def _segment_stops_propagation(seg: Segment) -> bool:
     return normalize_apostrophes(first_word_match.group(1)).lower() in _STOP_STARTERS
 
 
-def _is_polite_request_could(clause_text: str, hedge: str) -> bool:
-    """Ignore 'could' when it opens a polite request like 'Could you build...'."""
-    if hedge != "could":
+def _is_polite_request_could(seg: Segment, hedge: str) -> bool:
+    """Ignore 'could' ONLY when it opens a polite request in segment 0 ('Could you build...')."""
+    if hedge != "could" or seg.index != 0:
         return False
     return bool(
-        re.search(
-            r"\bcould\s+you\s+(?:please\s+)?(?:build|create|make|design|add|develop|write|set\s+up)\b",
-            clause_text,
+        re.match(
+            r"^\s*could\s+you\s+(?:please\s+)?(?:build|create|make|design|add|develop|write|set\s+up)\b",
+            seg.text,
             re.IGNORECASE,
         )
     )
@@ -336,7 +341,7 @@ def compute_scope_for_span(clause_text: str, rel_start: int, rel_end: int) -> Se
         _add_unique(non_answers, sc.local_non_answers)
         _add_unique(
             hedges,
-            tuple(h for h in sc.local_hedges if not _is_polite_request_could(clause_text, h)),
+            tuple(h for h in sc.local_hedges if not _is_polite_request_could(sc, h)),
         )
         _add_unique(conditions, sc.local_conditions)
 
@@ -361,7 +366,7 @@ def compute_scope_for_span(clause_text: str, rel_start: int, rel_end: int) -> Se
                 if seg.local_non_answers:
                     _add_unique(active_na, seg.local_non_answers)
                 filtered_h = tuple(
-                    h for h in seg.local_hedges if not _is_polite_request_could(clause_text, h)
+                    h for h in seg.local_hedges if not _is_polite_request_could(seg, h)
                 )
                 if filtered_h:
                     _add_unique(active_h, filtered_h)
@@ -377,9 +382,7 @@ def compute_scope_for_span(clause_text: str, rel_start: int, rel_end: int) -> Se
                 _add_unique(hedges, tuple(active_h))
                 _add_unique(
                     hedges,
-                    tuple(
-                        h for h in seg.local_hedges if not _is_polite_request_could(clause_text, h)
-                    ),
+                    tuple(h for h in seg.local_hedges if not _is_polite_request_could(seg, h)),
                 )
                 _add_unique(conditions, tuple(active_c))
                 _add_unique(conditions, seg.local_conditions)

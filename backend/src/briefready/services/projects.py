@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64
 import json
 import uuid
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import text
@@ -66,8 +66,12 @@ def list_projects_paginated(
                     p.updated_at,
                     EXISTS (
                         SELECT 1 FROM approvals a
-                        JOIN scope_versions sv ON sv.id = a.scope_version_id
-                        WHERE sv.project_id = p.id AND a.decision = 'APPROVED'
+                        WHERE a.scope_version_id = (
+                            SELECT sv.id FROM scope_versions sv
+                            WHERE sv.project_id = p.id
+                            ORDER BY sv.sequence DESC
+                            LIMIT 1
+                        ) AND a.decision = 'APPROVED'
                     ) AS is_approved,
                     EXISTS (
                         SELECT 1 FROM scope_versions sv WHERE sv.project_id = p.id
@@ -267,7 +271,7 @@ def load_full_project(
         clause_id = int(r["clause_no"])
         effective_slot = moved_slots.get(iid, str(r["slot"]))
         is_rejected = iid in rejected_ids
-        is_clause_excluded = clause_id in excluded_clauses
+        is_clause_excluded = str(r["source"]) == "CLIENT_MESSAGE" and clause_id in excluded_clauses
         item_body = str(r["msg_body"])
         formatted_items.append(
             {
@@ -467,10 +471,19 @@ def load_full_project(
         for sv in sv_rows
     ]
 
-    is_approved = any(ap["decision"] == "APPROVED" for ap in ap_rows)
+    now_utc = datetime.now(UTC)
+    is_approved = bool(
+        scope_versions
+        and any(ap["decision"] == "APPROVED" for ap in scope_versions[0]["approvals"])
+    )
     has_version = len(scope_versions) > 0
     has_answers = any(lk["purpose"] == "ANSWER" and lk["consumed_at"] is not None for lk in links)
-    has_open_link = any(lk["revoked_at"] is None and lk["consumed_at"] is None for lk in links)
+    has_open_link = any(
+        lk["revoked_at"] is None
+        and lk["consumed_at"] is None
+        and datetime.fromisoformat(lk["expires_at"]) > now_utc
+        for lk in links
+    )
     if is_approved:
         state = "approved"
     elif has_version:
@@ -553,6 +566,8 @@ def apply_item_action(
         raise NotFoundError("Item not found.")
     project_id: uuid.UUID = row[0]
 
+    if action == "MOVE" and (not slot or slot not in _VALID_SLOTS):
+        raise ValueError("Move action requires a valid slot.")
     new_rev = _bump_project_revision(
         session, project_id=project_id, expected_revision=expected_revision
     )

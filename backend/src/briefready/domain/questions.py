@@ -53,6 +53,14 @@ def strip_prices(label: str) -> str:
     return re.sub(r"\s+", " ", cleaned).strip(" ,;-\u2013\u2014")
 
 
+_OPEN_MARKERS_RE = re.compile(
+    r"\b(?:maybe|approx|approximately|flexible|tbd|not\s+sure|depends|roughly|similar|"
+    r"another\s+date|(?:about|around)\s+(?:\d+|a|an|one|two|three|four|five|six|seven|eight|"
+    r"nine|ten|half|most))\b",
+    re.IGNORECASE,
+)
+
+
 def is_option_concrete(label: str) -> bool:
     """Return False for ranges, either/or phrasing, or vague descriptor/timing words."""
     clean = label.strip()
@@ -65,21 +73,7 @@ def is_option_concrete(label: str) -> bool:
     if find_phrases(clean, _ALL_VAGUE):
         return False
     low = normalize_for_match(clean)
-    open_markers = (
-        "maybe",
-        "approx",
-        "approximately",
-        "around",
-        "about",
-        "flexible",
-        "tbd",
-        "not sure",
-        "depends",
-        "roughly",
-        "similar",
-        "another date",
-    )
-    return not any(marker in low for marker in open_markers)
+    return not _OPEN_MARKERS_RE.search(low)
 
 
 def sanitize_options(raw_options: list[dict[str, object]]) -> list[DraftedOption]:

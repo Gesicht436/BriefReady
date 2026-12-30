@@ -67,7 +67,7 @@ def relevant_slots_for_text(text: str, mentioned_slots: Sequence[str] = ()) -> l
         _, extra = DELIVERABLE_TYPES[dtype]
         relevant.update(extra)
     if "budget" in mentioned_slots or re.search(
-        r"\b(?:budget|\$|usd|inr|rs\.?|₹|£|€)\b", text, re.I
+        r"(?:\bbudget\b|[$₹£€]|\b(?:usd|inr|eur|gbp|rs\.?)(?!\w))", text, re.I
     ):
         relevant.add("budget")
     return [slot for slot in SLOT_ORDER if slot in relevant]

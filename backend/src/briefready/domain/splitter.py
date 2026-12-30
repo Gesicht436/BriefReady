@@ -134,8 +134,13 @@ def split_clauses(normalized_text: str) -> SplitResult:
                     i = j
                     continue
                 if next_ch == "" or next_ch.isspace() or next_ch in {'"', "'", "\u201d", ")"}:
-                    _emit_clause(clauses, normalized_text, seg_start, abs_i + 1)
-                    seg_start = abs_i + 1
+                    end_i = i + 1
+                    while end_i < length and line_no_nl[end_i] in {'"', "'", "\u201d", ")"}:
+                        end_i += 1
+                    _emit_clause(clauses, normalized_text, seg_start, offset + end_i)
+                    seg_start = offset + end_i
+                    i = end_i
+                    continue
             i += 1
 
         _emit_clause(clauses, normalized_text, seg_start, offset + length)

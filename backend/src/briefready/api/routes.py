@@ -158,7 +158,7 @@ def _handle_domain_err(exc: Exception) -> HTTPException:
         )
     if isinstance(exc, ValidationDomainError):
         return HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "validation_error", "message": str(exc)},
         )
     raise exc
@@ -366,7 +366,7 @@ async def create_project(
         )
     except ValueError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "invalid_input", "message": str(exc)},
         ) from exc
 
@@ -424,12 +424,12 @@ def patch_item(
     enforce_rate_limit(f"write_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
     if payload.action == "REWORD" and not payload.text:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "validation_error", "message": "Reword action requires text."},
         )
     if payload.action == "MOVE" and not payload.slot:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "validation_error", "message": "Move action requires a slot."},
         )
     try:
@@ -443,6 +443,11 @@ def patch_item(
                 user_text=payload.text,
                 slot=payload.slot,
             )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"code": "validation_error", "message": str(exc)},
+        ) from exc
     except (RevisionConflictError, NotFoundError) as exc:
         raise _handle_domain_err(exc) from exc
     return ProjectDetailResponse.model_validate(updated)
@@ -489,7 +494,7 @@ def post_exclude_clause(
     enforce_rate_limit(f"write_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
     if clause_no < 1:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "invalid_clause", "message": "Clause number must be >= 1."},
         )
     try:
@@ -664,7 +669,15 @@ def post_answer_link(
     enforce_rate_limit(f"write_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
     settings = get_settings()
     origin = request.headers.get("origin") or settings.app_origin
-    qids = [uuid.UUID(q) for q in payload.question_ids] if payload.question_ids else None
+    qids: list[uuid.UUID] | None = None
+    if payload.question_ids:
+        try:
+            qids = [uuid.UUID(q) for q in payload.question_ids]
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail={"code": "validation_error", "message": "Invalid question ID format."},
+            ) from exc
     try:
         with db_session() as s:
             created = create_answer_link(
@@ -691,7 +704,7 @@ def patch_link(
         exp = datetime.fromisoformat(payload.expires_at)
     except ValueError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "invalid_date", "message": "Invalid expiry timestamp."},
         ) from exc
     try:

@@ -641,19 +641,57 @@ def submit_client_answers(
         raise LinkGoneError("Answers have already been submitted using this link.")
 
     q_by_id = {str(q["id"]): q for q in frozen_questions}
-    ans_by_qid = {str(a["question_id"]): a for a in submitted_answers}
+    seen_qids: set[str] = set()
+    ans_by_qid: dict[str, dict[str, Any]] = {}
+    for a in submitted_answers:
+        aqid = str(a["question_id"])
+        if aqid not in q_by_id:
+            raise ValidationDomainError("Unknown question_id in submission.")
+        if aqid in seen_qids:
+            raise ValidationDomainError("Duplicate question_id in submission.")
+        seen_qids.add(aqid)
+        ans_by_qid[aqid] = a
 
     # Require explicit selection for every frozen question
     for qid in q_by_id:
         if qid not in ans_by_qid:
             raise ValidationDomainError("Please answer every question (or pick Not sure).")
 
-    # Gather existing Confirmed active items for contradiction check
+    # Gather existing ACTIVE Confirmed items for contradiction check (respecting item_events)
+    event_rows = list(
+        session.execute(
+            text(
+                "SELECT item_id, action, slot, user_text FROM item_events "
+                "WHERE project_id = :pid ORDER BY created_at ASC, id ASC"
+            ),
+            {"pid": project_id},
+        ).mappings()
+    )
+    rejected_ids: set[str] = set()
+    excluded_clauses: set[int] = set()
+    for ev in event_rows:
+        act = str(ev["action"])
+        if act == "EXCLUDE_CLAUSE" and ev["slot"] is not None:
+            try:
+                cno = int(str(ev["slot"]))
+                if str(ev["user_text"]) == "excluded":
+                    excluded_clauses.add(cno)
+                else:
+                    excluded_clauses.discard(cno)
+            except ValueError:
+                pass
+        elif ev["item_id"] is not None:
+            ev_iid = str(ev["item_id"])
+            if act == "REJECT":
+                rejected_ids.add(ev_iid)
+            elif act == "RESTORE":
+                rejected_ids.discard(ev_iid)
+
     existing_confirmed_rows = list(
         session.execute(
             text(
                 """
-                SELECT i.id, i.slot, i.polarity, i.start_cp, i.end_cp, m.body
+                SELECT i.id, i.clause_no, i.slot, i.polarity, i.start_cp, i.end_cp, i.source, m.body
                 FROM items i
                 JOIN analyses a ON a.id = i.analysis_id
                 JOIN messages m ON m.id = a.message_id
@@ -671,6 +709,8 @@ def submit_client_answers(
             "quote": str(r["body"])[int(r["start_cp"]) : int(r["end_cp"])],
         }
         for r in existing_confirmed_rows
+        if str(r["id"]) not in rejected_ids
+        and not (str(r["source"]) == "CLIENT_MESSAGE" and int(r["clause_no"]) in excluded_clauses)
     ]
 
     receipt_id = uuid.uuid4()
@@ -781,9 +821,10 @@ def submit_client_answers(
             )
 
         elif kind == "TEXT":
-            if not typed_text or len(typed_text) > 500:
+            cleaned_typed = normalize_text(typed_text).strip()
+            if not cleaned_typed or len(cleaned_typed) > 500:
                 raise ValidationDomainError("Typed answer must be between 1 and 500 characters.")
-            norm_text, gated_items = evaluate_typed_answer(slot, typed_text)
+            norm_text, gated_items = evaluate_typed_answer(slot, cleaned_typed)
             message_id = uuid.uuid4()
             analysis_id = uuid.uuid4()
             session.execute(
@@ -956,10 +997,29 @@ async def ingest_pasted_reply(
         raise ValidationDomainError("Reply text cannot be empty.")
 
     split = split_clauses(normalized)
-    proposal = await llm_adapter.extract_claims(split.clauses)
-    gated, coverage = evaluate_claims(
-        split.clauses, proposal.claims, source=ItemSource.PASTED_REPLY
-    )
+    use_rules_cap = False
+    if settings.ai_mode in {"prototype", "live"}:
+        with session_factory() as s:
+            if not check_and_increment_daily_global_cap(
+                s,
+                "global_model_calls",
+                cap=settings.daily_global_model_call_cap,
+            ):
+                use_rules_cap = True
+
+    if use_rules_cap:
+        from briefready.domain import rules_fallback
+
+        raw_claims = rules_fallback.extract_rules_claims(split.clauses)
+        proposal_mode = "rules"
+        proposal_model_id = "daily-cap-fallback"
+    else:
+        proposal = await llm_adapter.extract_claims(split.clauses)
+        raw_claims = proposal.claims
+        proposal_mode = proposal.mode
+        proposal_model_id = proposal.model_id
+
+    gated, coverage = evaluate_claims(split.clauses, raw_claims, source=ItemSource.PASTED_REPLY)
 
     with session_factory() as s:
         set_workspace_context(s, workspace_id)
@@ -1016,8 +1076,8 @@ async def ingest_pasted_reply(
                 "mid": msg_id,
                 "pid": project_id,
                 "wid": workspace_id,
-                "mode": proposal.mode,
-                "model_id": proposal.model_id,
+                "mode": proposal_mode,
+                "model_id": proposal_model_id,
                 "rv": RULE_VERSION,
                 "clauses": json.dumps(clauses_json),
                 "files": json.dumps(split.files_mentioned),
