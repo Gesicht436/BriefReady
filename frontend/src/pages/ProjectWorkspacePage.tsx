@@ -16,6 +16,7 @@ import { BriefEditorPanel } from '../components/BriefEditorPanel';
 import { ChecklistPanel } from '../components/ChecklistPanel';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { HighlightedSource } from '../components/HighlightedSource';
+import { HistoryPanel } from '../components/HistoryPanel';
 import { QuestionsPanel } from '../components/QuestionsPanel';
 import { ScopePanel } from '../components/ScopePanel';
 import { TurnstileWidget } from '../components/TurnstileWidget';
@@ -266,7 +267,7 @@ export function ProjectWorkspacePage({
     }
   }
 
-  async function handlePasteReply(replyText: string) {
+  async function handlePasteReply(replyText: string, kind: 'REPLY' | 'FOLLOWUP' = 'REPLY') {
     if (!project || !csrfToken || readOnly) return;
     setActionError(null);
     try {
@@ -276,13 +277,38 @@ export function ProjectWorkspacePage({
         captchaToken || 'test-pass',
         replyText,
         project.revision,
+        kind,
       );
       setProject(updated);
       setCaptchaReset((n) => n + 1);
-      setActiveTab('brief');
+      setActiveTab(kind === 'FOLLOWUP' || updated.scope_versions.length > 0 ? 'history' : 'brief');
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Could not analyse reply.');
+      setActionError(err instanceof ApiError ? err.message : 'Could not analyse message.');
       setCaptchaReset((n) => n + 1);
+    }
+  }
+
+  async function handleDecideChange(
+    changeId: string,
+    body: {
+      decision: 'ACCEPTED' | 'REJECTED';
+      outcome?: 'REPEAT' | 'CHANGED' | 'REMOVES' | 'NEW' | 'REVIEW';
+      locked_item_id?: string | null;
+      revision: number;
+    },
+  ) {
+    if (!csrfToken || readOnly) return;
+    setActionError(null);
+    try {
+      await api.patchChange(changeId, csrfToken, body);
+      await loadProject(true);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setActionError('This change was updated elsewhere. Reloaded latest state.');
+        await loadProject(true);
+      } else {
+        setActionError(err instanceof ApiError ? err.message : 'Could not update change.');
+      }
     }
   }
 
@@ -518,19 +544,19 @@ export function ProjectWorkspacePage({
           </Tabs.Content>
 
           <Tabs.Content value="history" className="outline-none">
-            <div className="rounded-2xl border border-dashed border-line-strong bg-card p-6 text-sm text-ink-secondary">
-              <h2 className="font-display text-lg font-semibold text-navy">
-                Change receipts &amp; version history (Stage 5)
-              </h2>
-              <p className="mt-1.5 mb-0">
-                Paste later client messages to compare against your locked scope version (
-                <code className="rounded bg-surface px-1 font-mono text-xs">REPEAT</code>,{' '}
-                <code className="rounded bg-surface px-1 font-mono text-xs">CHANGED</code>,{' '}
-                <code className="rounded bg-surface px-1 font-mono text-xs">REMOVES</code>,{' '}
-                <code className="rounded bg-surface px-1 font-mono text-xs">NEW</code>,{' '}
-                <code className="rounded bg-surface px-1 font-mono text-xs">REVIEW</code>).
-              </p>
-            </div>
+            {config && !readOnly && (
+              <TurnstileWidget
+                siteKey={config.turnstile_site_key}
+                onToken={handleCaptcha}
+                resetSignal={captchaReset}
+              />
+            )}
+            <HistoryPanel
+              project={project}
+              readOnly={readOnly}
+              onPasteFollowup={(kind, txt) => handlePasteReply(txt, kind)}
+              onDecideChange={handleDecideChange}
+            />
           </Tabs.Content>
         </Tabs.Root>
       </div>

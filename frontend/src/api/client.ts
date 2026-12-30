@@ -194,6 +194,32 @@ export interface ProjectSummary {
   has_new_answers: boolean;
 }
 
+export interface LockedCandidate {
+  id: string;
+  slot: string;
+  polarity: 'INCLUDE' | 'EXCLUDE';
+  quote: string;
+}
+
+export interface ChangeReceipt {
+  id: string;
+  base_version_id: string;
+  base_version_sequence: number;
+  item_id: string;
+  locked_item_id: string | null;
+  old_quote: string | null;
+  new_quote: string;
+  slot: string;
+  polarity: 'INCLUDE' | 'EXCLUDE';
+  status: 'CONFIRMED' | 'UNCLEAR';
+  source: string;
+  outcome: 'REPEAT' | 'CHANGED' | 'REMOVES' | 'NEW' | 'REVIEW';
+  decision: 'PENDING' | 'ACCEPTED' | 'REJECTED';
+  revision: number;
+  created_at: string;
+  locked_candidates: LockedCandidate[];
+}
+
 export interface ProjectDetail {
   id: string;
   title: string;
@@ -206,6 +232,7 @@ export interface ProjectDetail {
   links: LinkSummary[];
   messages: MessageSummary[];
   scope_versions: ScopeVersion[];
+  changes: ChangeReceipt[];
 }
 
 export interface ClientAnswersView {
@@ -475,12 +502,31 @@ export const api = {
     captchaToken: string,
     text: string,
     revision: number,
+    kind: 'REPLY' | 'FOLLOWUP' = 'REPLY',
   ) =>
     requestJson<ProjectDetail>(`/api/projects/${projectId}/messages`, {
       method: 'POST',
       headers: { 'X-CSRF-Token': csrfToken, 'X-Captcha-Token': captchaToken },
-      body: JSON.stringify({ kind: 'REPLY', text, revision }),
+      body: JSON.stringify({ kind, text, revision }),
     }),
+  patchChange: (
+    changeId: string,
+    csrfToken: string,
+    body: {
+      decision: 'ACCEPTED' | 'REJECTED';
+      outcome?: 'REPEAT' | 'CHANGED' | 'REMOVES' | 'NEW' | 'REVIEW';
+      locked_item_id?: string | null;
+      revision: number;
+    },
+  ) =>
+    requestJson<{ change: ChangeReceipt; new_version_id: string | null }>(
+      `/api/changes/${changeId}`,
+      {
+        method: 'PATCH',
+        headers: { 'X-CSRF-Token': csrfToken },
+        body: JSON.stringify(body),
+      },
+    ),
   clientGetAnswers: (linkToken: string) =>
     requestJson<ClientAnswersView>('/api/client/answers', {
       headers: { Authorization: `Bearer ${linkToken}` },

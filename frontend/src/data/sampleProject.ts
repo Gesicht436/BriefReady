@@ -321,4 +321,5 @@ export const BUNDLED_SAMPLE_PROJECT: ProjectDetail = {
   links: [],
   messages: [],
   scope_versions: [],
+  changes: [],
 };
