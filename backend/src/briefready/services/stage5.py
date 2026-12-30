@@ -340,8 +340,10 @@ def decide_change(
         else (str(row["locked_item_id"]) if row["locked_item_id"] is not None else None)
     )
 
+    project_id: uuid.UUID = row["project_id"]
     locked_refs = extract_locked_items(dict(row["base_content"]))
     valid_locked_ids = {ref.id for ref in locked_refs}
+    latest_sv = None
 
     if decision == "ACCEPTED":
         if final_outcome == "REVIEW":
@@ -349,10 +351,31 @@ def decide_change(
                 "Pick an outcome (REPEAT, CHANGED, REMOVES, or NEW) "
                 "before accepting a REVIEW change."
             )
+        # Validate against the latest immutable scope snapshot to prevent stale re-application
+        latest_sv = (
+            session.execute(
+                text(
+                    "SELECT id, sequence, content FROM scope_versions "
+                    "WHERE project_id = :pid ORDER BY sequence DESC LIMIT 1"
+                ),
+                {"pid": project_id},
+            )
+            .mappings()
+            .one()
+        )
+        latest_locked_ids = {ref.id for ref in extract_locked_items(dict(latest_sv["content"]))}
         if final_outcome in {"CHANGED", "REMOVES", "REPEAT"}:
             if not final_locked_id or final_locked_id not in valid_locked_ids:
                 raise ValidationDomainError(
                     "Select a valid locked item from the base version for this outcome."
+                )
+            if (
+                latest_sv["id"] != row["base_version_id"]
+                and final_locked_id not in latest_locked_ids
+            ):
+                raise RevisionConflictError(
+                    "The target item was already changed in a newer scope version. "
+                    "Reject this stale receipt or re-analyse."
                 )
         elif final_outcome == "NEW":
             final_locked_id = None
@@ -386,21 +409,9 @@ def decide_change(
         raise RevisionConflictError("Change receipt was updated elsewhere. Reload and retry.")
 
     new_version_id_str: str | None = None
-    project_id: uuid.UUID = row["project_id"]
 
     if decision == "ACCEPTED":
-        # Fetch latest scope version as the base for the new immutable version
-        latest_sv = (
-            session.execute(
-                text(
-                    "SELECT id, sequence, content FROM scope_versions "
-                    "WHERE project_id = :pid ORDER BY sequence DESC LIMIT 1"
-                ),
-                {"pid": project_id},
-            )
-            .mappings()
-            .one()
-        )
+        assert latest_sv is not None
         next_seq = int(latest_sv["sequence"]) + 1
         new_version_id = uuid.uuid4()
         locked_at = datetime.now(UTC).isoformat()
@@ -431,7 +442,7 @@ def decide_change(
             session.execute(
                 text(
                     "UPDATE items SET superseded_by = :new_id "
-                    "WHERE id = :old_id AND project_id = :pid"
+                    "WHERE id = :old_id AND project_id = :pid AND superseded_by IS NULL"
                 ),
                 {"new_id": row["item_id"], "old_id": locked_uuid, "pid": project_id},
             )

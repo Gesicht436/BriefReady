@@ -87,6 +87,47 @@ def test_app_role_is_least_privilege_and_public_functions_revoked(
                     {"fn": fn},
                 ).scalar_one()
                 assert has_pub is False, f"PUBLIC should not execute {fn}"
+
+            # Migration 0002: security_audit & rate_limits FORCE RLS + revoked grants
+            for tbl in ("security_audit", "rate_limits"):
+                rls = conn.execute(
+                    text(
+                        "SELECT relrowsecurity, relforcerowsecurity "
+                        "FROM pg_class WHERE relname = :t"
+                    ),
+                    {"t": tbl},
+                ).one()
+                assert rls[0] is True and rls[1] is True, f"{tbl} missing FORCE RLS"
+
+            assert (
+                conn.execute(
+                    text("SELECT has_table_privilege('briefready_app', 'security_audit', 'SELECT')")
+                ).scalar_one()
+                is False
+            )
+            assert (
+                conn.execute(
+                    text("SELECT has_table_privilege('briefready_app', 'events', 'SELECT')")
+                ).scalar_one()
+                is False
+            )
+            for imm_tbl in ("item_events", "scope_versions", "rate_limits", "global_counters"):
+                assert (
+                    conn.execute(
+                        text("SELECT has_table_privilege('briefready_app', :t, 'DELETE')"),
+                        {"t": imm_tbl},
+                    ).scalar_one()
+                    is False
+                )
+            assert (
+                conn.execute(
+                    text(
+                        "SELECT has_table_privilege("
+                        "'briefready_purge', 'global_counters', 'DELETE')"
+                    )
+                ).scalar_one()
+                is False
+            )
     finally:
         owner_engine.dispose()
 

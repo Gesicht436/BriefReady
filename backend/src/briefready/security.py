@@ -20,5 +20,14 @@ def hash_ip(raw_ip: str, key: str) -> str:
     return hmac.new(key.encode("utf-8"), raw_ip.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
+def derive_csrf_token(session_token: str) -> str:
+    """Derive a session-bound CSRF token without mutating the DB on every GET."""
+    return hmac.new(
+        b"briefready-csrf-v1",
+        session_token.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
 def constant_time_equals(a: str, b: str) -> bool:
     return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))

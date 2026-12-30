@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from briefready.db.repositories import lookup_workspace_by_recovery, record_audit
 from briefready.db.session import set_workspace_context
-from briefready.security import generate_secret_token, hash_secret
+from briefready.security import derive_csrf_token, generate_secret_token, hash_secret
 
 
 def restore_workspace_session(
@@ -24,7 +24,7 @@ def restore_workspace_session(
         return None
 
     session_token = generate_secret_token()
-    csrf_token = generate_secret_token()
+    csrf_token = derive_csrf_token(session_token)
     expires_at = datetime.now(UTC) + timedelta(days=session_ttl_days)
 
     set_workspace_context(session, workspace_id)

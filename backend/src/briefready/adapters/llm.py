@@ -5,9 +5,10 @@ import json
 import logging
 import time
 from dataclasses import dataclass
+from typing import Annotated
 
 import httpx
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from briefready.config import Settings
 from briefready.domain.models import Clause
@@ -15,6 +16,8 @@ from briefready.domain.rules_fallback import extract_rules_claims
 from briefready.domain.slots import SLOT_ORDER
 
 logger = logging.getLogger("briefready.llm")
+
+_MAX_LLM_RESPONSE_BYTES = 262_144  # 256 KB
 
 _VALID_SLOTS = ", ".join(SLOT_ORDER)
 
@@ -37,9 +40,9 @@ class RawClaimSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     clause_id: int
-    quote: str
-    slot: str
-    polarity: str = "INCLUDE"
+    quote: str = Field(max_length=1000)
+    slot: str = Field(max_length=64)
+    polarity: str = Field(default="INCLUDE", max_length=16)
     asserted: bool = True
     vague: bool = False
 
@@ -47,21 +50,35 @@ class RawClaimSchema(BaseModel):
 class LLMClaimsResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    claims: list[RawClaimSchema]
+    claims: list[RawClaimSchema] = Field(max_length=200)
 
 
 class LLMQuestionsItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    slot: str
-    body: str
-    options: list[str]
+    slot: str = Field(max_length=64)
+    body: str = Field(max_length=500)
+    options: list[Annotated[str, Field(max_length=200)]] = Field(max_length=8)
 
 
 class LLMQuestionsResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    questions: list[LLMQuestionsItem]
+    questions: list[LLMQuestionsItem] = Field(max_length=20)
+
+
+async def _read_limited_json(resp: httpx.Response, max_bytes: int) -> dict[str, object]:
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in resp.aiter_bytes():
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValueError("llm_response_too_large")
+        chunks.append(chunk)
+    parsed = json.loads(b"".join(chunks).decode("utf-8"))
+    if not isinstance(parsed, dict):
+        raise ValueError("llm_response_not_object")
+    return parsed
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +93,18 @@ class LLMAdapter:
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
+
+    def is_configured(self) -> bool:
+        mode = self._settings.ai_mode
+        if mode == "mock":
+            return True
+        if mode == "prototype":
+            return bool(self._settings.openrouter_api_key and self._settings.openrouter_model)
+        return bool(
+            self._settings.paid_llm_api_key
+            and self._settings.paid_llm_base_url
+            and self._settings.paid_llm_model
+        )
 
     async def extract_claims(self, clauses: list[Clause]) -> AnalysisProposal:
         mode = self._settings.ai_mode
@@ -136,18 +165,23 @@ class LLMAdapter:
                 if remaining <= 0.2:
                     break
                 try:
-                    async with httpx.AsyncClient(timeout=remaining) as client:
-                        resp = await client.post(base_url, headers=headers, json=body)
-                    if resp.status_code != 200:
-                        logger.warning(
-                            "llm_http_error attempt=%s status=%s", attempt + 1, resp.status_code
-                        )
-                        if attempt == 0 and resp.status_code >= 500:
-                            await asyncio.sleep(0.25)
-                            continue
-                        break
-                    parsed_outer = resp.json()
-                    content = str(parsed_outer["choices"][0]["message"]["content"]).strip()
+                    async with (
+                        httpx.AsyncClient(timeout=remaining, follow_redirects=False) as client,
+                        client.stream("POST", base_url, headers=headers, json=body) as resp,
+                    ):
+                        if resp.status_code != 200:
+                            logger.warning(
+                                "llm_http_error attempt=%s status=%s",
+                                attempt + 1,
+                                resp.status_code,
+                            )
+                            if attempt == 0 and resp.status_code >= 500:
+                                await asyncio.sleep(0.25)
+                                continue
+                            break
+                        parsed_outer = await _read_limited_json(resp, _MAX_LLM_RESPONSE_BYTES)
+                    choices = parsed_outer["choices"]
+                    content = str(choices[0]["message"]["content"]).strip()  # type: ignore[index]
                     if content.startswith("```"):
                         lines = content.splitlines()
                         if len(lines) >= 2 and lines[-1].strip() == "```":
@@ -256,13 +290,18 @@ class LLMAdapter:
         }
 
         async def _run_q_call() -> tuple[list[dict[str, object]], str] | None:
-            async with httpx.AsyncClient(
-                timeout=self._settings.llm_total_timeout_seconds
-            ) as client:
-                resp = await client.post(base_url, headers=headers, json=body)
-            if resp.status_code != 200:
-                return None
-            content = str(resp.json()["choices"][0]["message"]["content"]).strip()
+            async with (
+                httpx.AsyncClient(
+                    timeout=self._settings.llm_total_timeout_seconds,
+                    follow_redirects=False,
+                ) as client,
+                client.stream("POST", base_url, headers=headers, json=body) as resp,
+            ):
+                if resp.status_code != 200:
+                    return None
+                parsed_outer = await _read_limited_json(resp, _MAX_LLM_RESPONSE_BYTES)
+            choices = parsed_outer["choices"]
+            content = str(choices[0]["message"]["content"]).strip()  # type: ignore[index]
             if content.startswith("```"):
                 lines = content.splitlines()
                 if len(lines) >= 2 and lines[-1].strip() == "```":

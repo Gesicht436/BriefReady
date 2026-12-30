@@ -32,6 +32,7 @@ def lock_scope_version(
     workspace_id: uuid.UUID,
     project_id: uuid.UUID,
     expected_revision: int,
+    max_versions: int = 50,
 ) -> dict[str, Any]:
     """Atomically snapshot the current brief into an immutable scope_versions row."""
     full = load_full_project(session, workspace_id=workspace_id, project_id=project_id)
@@ -39,6 +40,8 @@ def lock_scope_version(
         raise NotFoundError("Project not found.")
 
     set_workspace_context(session, workspace_id)
+    if len(full["scope_versions"]) >= max_versions:
+        raise ValidationDomainError(f"Scope version limit reached ({max_versions} per project).")
     updated_rev = session.execute(
         text(
             "UPDATE projects SET revision = revision + 1, updated_at = now() "

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import ipaddress
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from fastapi import HTTPException, Request, status
+from sqlalchemy import text
 
 from briefready.adapters.captcha import TurnstileVerifier
 from briefready.config import Settings, get_settings
@@ -25,19 +27,31 @@ class AuthenticatedWorkspace:
     expires_at: datetime
 
 
-def get_client_ip_hash(request: Request, settings: Settings) -> str:
-    header_val = request.headers.get(settings.trusted_proxy_ip_header, "")
-    raw_ip = header_val.split(",")[0].strip() if header_val else ""
-    if not raw_ip and request.client:
-        raw_ip = request.client.host
-    return hash_ip(raw_ip or "unknown", settings.ip_hash_secret)
+def _parse_valid_ip(candidate: str) -> str | None:
+    try:
+        return str(ipaddress.ip_address(candidate.strip()))
+    except ValueError:
+        return None
 
 
 def get_raw_client_ip(request: Request, settings: Settings) -> str | None:
     header_val = request.headers.get(settings.trusted_proxy_ip_header, "")
     if header_val:
-        return header_val.split(",")[0].strip() or None
-    return request.client.host if request.client else None
+        # Take from the right to resist client-supplied leftmost X-Forwarded-For spoofing.
+        parts = [p.strip() for p in header_val.split(",") if p.strip()]
+        if parts:
+            idx = max(0, len(parts) - settings.trusted_proxy_hops)
+            parsed = _parse_valid_ip(parts[idx])
+            if parsed is not None:
+                return parsed
+    if request.client:
+        return _parse_valid_ip(request.client.host) or request.client.host
+    return None
+
+
+def get_client_ip_hash(request: Request, settings: Settings) -> str:
+    raw_ip = get_raw_client_ip(request, settings)
+    return hash_ip(raw_ip or "unknown", settings.ip_hash_secret)
 
 
 def check_origin(request: Request, settings: Settings) -> None:
@@ -130,6 +144,12 @@ def require_workspace(
         if expires_at.tzinfo is None:
             expires_at = expires_at.replace(tzinfo=UTC)
         if expires_at <= datetime.now(UTC):
+            s.execute(
+                text("SELECT set_config('app.workspace_id', :wid, true)"),
+                {"wid": str(row["workspace_id"])},
+            )
+            s.execute(text("DELETE FROM sessions WHERE token_hash = :th"), {"th": token_hash})
+            s.commit()
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail={"code": "session_expired", "message": "Workspace session has expired."},
@@ -148,6 +168,7 @@ def require_workspace(
             s,
             workspace_id=row["workspace_id"],
             session_token_hash=token_hash,
+            current_expires_at=expires_at,
             session_ttl_days=settings.session_ttl_days,
         )
     return AuthenticatedWorkspace(

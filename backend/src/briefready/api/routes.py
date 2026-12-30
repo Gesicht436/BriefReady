@@ -62,7 +62,12 @@ from briefready.api.schemas import (
 from briefready.config import get_settings
 from briefready.db.repositories import create_workspace_and_session
 from briefready.db.session import db_session, get_session_factory, set_workspace_context
-from briefready.security import constant_time_equals, generate_secret_token, hash_secret
+from briefready.security import (
+    constant_time_equals,
+    derive_csrf_token,
+    generate_secret_token,
+    hash_secret,
+)
 from briefready.services.analysis import persist_project_with_analysis, run_analysis_without_tx
 from briefready.services.projects import (
     NotFoundError,
@@ -209,7 +214,7 @@ async def create_workspace(request: Request, response: Response) -> WorkspaceCre
     workspace_id = uuid.uuid4()
     recovery_key = generate_secret_token()
     session_token = generate_secret_token()
-    csrf_token = generate_secret_token()
+    csrf_token = derive_csrf_token(session_token)
 
     with db_session() as s:
         expires_at = create_workspace_and_session(
@@ -233,17 +238,12 @@ async def create_workspace(request: Request, response: Response) -> WorkspaceCre
 @router.get("/workspace", response_model=WorkspaceInfoResponse)
 def get_workspace(request: Request) -> WorkspaceInfoResponse:
     auth = require_workspace(request, require_csrf=False)
+    enforce_rate_limit(f"read_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
     settings = get_settings()
-    new_csrf = generate_secret_token()
-    with db_session() as s:
-        set_workspace_context(s, auth.workspace_id)
-        s.execute(
-            text("UPDATE sessions SET csrf_hash = :ch WHERE token_hash = :th"),
-            {"ch": hash_secret(new_csrf), "th": auth.session_token_hash},
-        )
-        s.commit()
+    raw_session_token = request.cookies.get(settings.session_cookie_name, "")
+    csrf_token = derive_csrf_token(raw_session_token)
     return WorkspaceInfoResponse(
-        csrf_token=new_csrf,
+        csrf_token=csrf_token,
         expires_at=auth.expires_at.isoformat(),
         ai_mode=settings.ai_mode,
         model_id=_active_model_label(),
@@ -303,6 +303,7 @@ def replace_recovery_link(
 @router.post("/workspace/forget", status_code=status.HTTP_204_NO_CONTENT)
 def forget_browser(request: Request, response: Response) -> Response:
     auth = require_workspace(request, require_csrf=True)
+    enforce_rate_limit(f"write_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
     with db_session() as s:
         forget_current_session(
             s,
@@ -321,6 +322,7 @@ def delete_workspace(
     _payload: DeleteWorkspaceRequest,
 ) -> Response:
     auth = require_workspace(request, require_csrf=True)
+    enforce_rate_limit(f"delete_ws_m:{auth.workspace_id}", limit=20, window_seconds=60)
     with db_session() as s:
         delete_workspace_permanently(s, workspace_id=auth.workspace_id)
     _clear_session_cookie(response)
@@ -335,6 +337,7 @@ def list_projects(
     limit: int = Query(default=20, ge=1, le=50),
 ) -> ProjectListResponse:
     auth = require_workspace(request, require_csrf=False)
+    enforce_rate_limit(f"read_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
     with db_session() as s:
         result = list_projects_paginated(
             s,
@@ -358,6 +361,20 @@ async def create_project(
     enforce_rate_limit(f"analyze_ws_d:{auth.workspace_id}", limit=100, window_seconds=86_400)
     enforce_rate_limit(f"analyze_ip_d:{ip_hash}", limit=300, window_seconds=86_400)
     await verify_captcha(request, settings)
+
+    with db_session() as s:
+        set_workspace_context(s, auth.workspace_id)
+        proj_count = int(s.execute(text("SELECT count(*) FROM projects")).scalar_one())
+    if proj_count >= settings.max_projects_per_workspace:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={
+                "code": "quota_exceeded",
+                "message": (
+                    f"Project limit reached ({settings.max_projects_per_workspace} per workspace)."
+                ),
+            },
+        )
 
     llm_adapter = LLMAdapter(settings)
     try:
@@ -388,6 +405,7 @@ async def create_project(
 @router.get("/projects/{project_id}", response_model=ProjectDetailResponse)
 def get_project(project_id: uuid.UUID, request: Request) -> ProjectDetailResponse:
     auth = require_workspace(request, require_csrf=False)
+    enforce_rate_limit(f"read_proj_m:{auth.workspace_id}", limit=120, window_seconds=60)
     with db_session() as s:
         detail = load_full_project(s, workspace_id=auth.workspace_id, project_id=project_id)
     if not detail:
@@ -527,6 +545,7 @@ def post_checklist_item(
 ) -> ChecklistItemSchema:
     auth = require_workspace(request, require_csrf=True)
     enforce_rate_limit(f"write_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
+    settings = get_settings()
     try:
         with db_session() as s:
             item = create_checklist_item(
@@ -534,7 +553,13 @@ def post_checklist_item(
                 workspace_id=auth.workspace_id,
                 project_id=project_id,
                 label=payload.label,
+                max_items=settings.max_checklist_per_project,
             )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"code": "quota_exceeded", "message": str(exc)},
+        ) from exc
     except NotFoundError as exc:
         raise _handle_domain_err(exc) from exc
     return ChecklistItemSchema.model_validate(item)
@@ -604,6 +629,7 @@ def post_custom_question(
 ) -> QuestionSchema:
     auth = require_workspace(request, require_csrf=True)
     enforce_rate_limit(f"write_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
+    settings = get_settings()
     try:
         with db_session() as s:
             q = add_custom_question(
@@ -613,6 +639,7 @@ def post_custom_question(
                 slot=payload.slot,
                 body=payload.text,
                 raw_options=[o.model_dump() for o in payload.options],
+                max_questions=settings.max_questions_per_project,
             )
     except (NotFoundError, ValidationDomainError) as exc:
         raise _handle_domain_err(exc) from exc
@@ -715,7 +742,7 @@ def patch_link(
             updated = update_link_expiry(
                 s, workspace_id=auth.workspace_id, link_id=link_id, expires_at=exp
             )
-    except NotFoundError as exc:
+    except (NotFoundError, ValidationDomainError) as exc:
         raise _handle_domain_err(exc) from exc
     return LinkUpdatedResponse.model_validate(updated)
 
@@ -820,6 +847,7 @@ def post_scope_version(
 ) -> ScopeVersionSchema:
     auth = require_workspace(request, require_csrf=True)
     enforce_rate_limit(f"write_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
+    settings = get_settings()
     try:
         with db_session() as s:
             sv = lock_scope_version(
@@ -827,8 +855,9 @@ def post_scope_version(
                 workspace_id=auth.workspace_id,
                 project_id=project_id,
                 expected_revision=payload.revision,
+                max_versions=settings.max_scope_versions_per_project,
             )
-    except (RevisionConflictError, NotFoundError) as exc:
+    except (RevisionConflictError, NotFoundError, ValidationDomainError) as exc:
         raise _handle_domain_err(exc) from exc
     return ScopeVersionSchema.model_validate(sv)
 

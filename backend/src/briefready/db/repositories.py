@@ -40,6 +40,23 @@ def check_and_increment_rate_limit(
     return (int(row[0]) <= limit, retry_after)
 
 
+def is_daily_global_cap_reached(
+    session: Session,
+    counter_key: str,
+    *,
+    cap: int,
+) -> bool:
+    """Read-only check whether today's global counter has already reached cap."""
+    if cap <= 0:
+        return True
+    today = datetime.now(UTC).date()
+    row = session.execute(
+        text("SELECT count FROM global_counters WHERE counter_key = :key AND day = :day"),
+        {"key": counter_key, "day": today},
+    ).first()
+    return row is not None and int(row[0]) >= cap
+
+
 def check_and_increment_daily_global_cap(
     session: Session,
     counter_key: str,
@@ -164,17 +181,25 @@ def touch_workspace_and_session(
     *,
     workspace_id: uuid.UUID,
     session_token_hash: str,
+    current_expires_at: datetime,
     session_ttl_days: int,
 ) -> datetime:
-    expires_at = datetime.now(UTC) + timedelta(days=session_ttl_days)
+    """Throttle session/workspace expiry writes to avoid write amplification on polling GETs."""
+    now = datetime.now(UTC)
+    new_expires = now + timedelta(days=session_ttl_days)
+    if (new_expires - current_expires_at) < timedelta(hours=1):
+        return current_expires_at
     set_workspace_context(session, workspace_id)
     session.execute(
-        text("UPDATE workspaces SET last_active_at = now() WHERE id = :id"),
+        text(
+            "UPDATE workspaces SET last_active_at = now() "
+            "WHERE id = :id AND last_active_at < now() - interval '1 hour'"
+        ),
         {"id": workspace_id},
     )
     session.execute(
         text("UPDATE sessions SET expires_at = :exp WHERE token_hash = :h"),
-        {"exp": expires_at, "h": session_token_hash},
+        {"exp": new_expires, "h": session_token_hash},
     )
     session.commit()
-    return expires_at
+    return new_expires

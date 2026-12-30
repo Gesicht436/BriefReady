@@ -66,7 +66,15 @@ def test_config_cookie_prefix_and_allowed_origins() -> None:
     assert "http://localhost:5173" in dev.allowed_origins
     assert "https://app.example" in dev.allowed_origins
 
-    prod = Settings(app_env="production", cookie_secure=True, app_origin="https://app.example/")
+    prod = Settings(
+        app_env="production",
+        cookie_secure=True,
+        app_origin="https://app.example/",
+        ip_hash_secret="p" * 32,
+        purge_cron_secret="q" * 32,
+        turnstile_site_key="0x4AAAAAA_REAL_SITE_KEY",
+        turnstile_secret_key="0x4AAAAAA_REAL_SECRET_KEY",
+    )
     assert prod.session_cookie_name == "__Host-briefready_session"
     assert prod.allowed_origins == {"https://app.example"}
 
@@ -93,7 +101,14 @@ def test_security_headers_dev_vs_https_prod(monkeypatch: pytest.MonkeyPatch) -> 
     assert "strict-transport-security" not in r.headers
 
     prod_client = _make_client(
-        monkeypatch, APP_ENV="production", COOKIE_SECURE="true", APP_ORIGIN="https://app.example"
+        monkeypatch,
+        APP_ENV="production",
+        COOKIE_SECURE="true",
+        APP_ORIGIN="https://app.example",
+        IP_HASH_SECRET="p" * 32,
+        PURGE_CRON_SECRET="q" * 32,
+        TURNSTILE_SITE_KEY="0x4AAAAAA_REAL_SITE_KEY",
+        TURNSTILE_SECRET_KEY="0x4AAAAAA_REAL_SECRET_KEY",
     )
     rp = prod_client.get("/api/health")
     assert rp.status_code == 200
@@ -159,7 +174,14 @@ def test_origin_enforcement_and_production_missing_origin(monkeypatch: pytest.Mo
     assert evil.json()["code"] == "origin_forbidden"
 
     prod = _make_client(
-        monkeypatch, APP_ENV="production", COOKIE_SECURE="true", APP_ORIGIN="https://app.example"
+        monkeypatch,
+        APP_ENV="production",
+        COOKIE_SECURE="true",
+        APP_ORIGIN="https://app.example",
+        IP_HASH_SECRET="p" * 32,
+        PURGE_CRON_SECRET="q" * 32,
+        TURNSTILE_SITE_KEY="0x4AAAAAA_REAL_SITE_KEY",
+        TURNSTILE_SECRET_KEY="0x4AAAAAA_REAL_SECRET_KEY",
     )
     missing = prod.post("/api/workspace", headers={"x-captcha-token": "test-pass"})
     assert missing.status_code == 403
@@ -274,15 +296,31 @@ async def test_turnstile_verifier_test_keys_and_edge_cases() -> None:
 @pytest.mark.asyncio
 async def test_turnstile_verifier_http_responses(monkeypatch: pytest.MonkeyPatch) -> None:
     class _FakeResp:
-        def __init__(self, status_code: int, payload: object = None, raise_json: bool = False):
+        def __init__(
+            self,
+            status_code: int,
+            payload: object = None,
+            raise_json: bool = False,
+            raw_bytes: bytes | None = None,
+        ):
             self.status_code = status_code
             self._payload = payload
             self._raise_json = raise_json
+            self._raw = raw_bytes
 
-        def json(self) -> object:
-            if self._raise_json:
-                raise ValueError("bad json")
-            return self._payload
+        async def __aenter__(self) -> _FakeResp:
+            return self
+
+        async def __aexit__(self, *args: Any) -> None:
+            pass
+
+        async def aiter_bytes(self):
+            if self._raw is not None:
+                yield self._raw
+            elif self._raise_json:
+                yield b"{not-json"
+            else:
+                yield json.dumps(self._payload).encode("utf-8")
 
     def _patch_client(handler):
         class _FakeClient:
@@ -295,7 +333,7 @@ async def test_turnstile_verifier_http_responses(monkeypatch: pytest.MonkeyPatch
             async def __aexit__(self, *args: Any) -> None:
                 pass
 
-            async def post(self, *args: Any, **kwargs: Any) -> Any:
+            def stream(self, *args: Any, **kwargs: Any) -> Any:
                 return handler()
 
         monkeypatch.setattr(httpx, "AsyncClient", _FakeClient)
@@ -323,6 +361,10 @@ async def test_turnstile_verifier_http_responses(monkeypatch: pytest.MonkeyPatch
     _patch_client(_boom)
     r_net = await v.verify("tok")
     assert r_net.ok is False and r_net.unavailable is True
+
+    _patch_client(lambda: _FakeResp(200, raw_bytes=b"x" * 20_000))
+    r_big = await v.verify("tok")
+    assert r_big.ok is False and r_big.unavailable is True
 
 
 # ---------- LLMAdapter ----------
@@ -357,12 +399,23 @@ async def test_llm_adapter_fences_retry_404_and_timeout(monkeypatch: pytest.Monk
     adapter = LLMAdapter(settings)
 
     class _Resp:
-        def __init__(self, status_code: int, content: str):
+        def __init__(self, status_code: int, content: str, raw_bytes: bytes | None = None):
             self.status_code = status_code
             self._content = content
+            self._raw = raw_bytes
 
-        def json(self) -> dict[str, Any]:
-            return {"choices": [{"message": {"content": self._content}}]}
+        async def __aenter__(self) -> _Resp:
+            return self
+
+        async def __aexit__(self, *args: Any) -> None:
+            pass
+
+        async def aiter_bytes(self):
+            if self._raw is not None:
+                yield self._raw
+            else:
+                payload = {"choices": [{"message": {"content": self._content}}]}
+                yield json.dumps(payload).encode("utf-8")
 
     calls = 0
 
@@ -380,12 +433,20 @@ async def test_llm_adapter_fences_retry_404_and_timeout(monkeypatch: pytest.Monk
             async def __aexit__(self, *args: Any) -> None:
                 pass
 
-            async def post(self, *args: Any, **kwargs: Any) -> Any:
+            def stream(self, *args: Any, **kwargs: Any) -> Any:
                 nonlocal calls
                 h = handlers[min(calls, len(handlers) - 1)]
                 calls += 1
                 if callable(h):
-                    return await h()
+
+                    class _AsyncWrap:
+                        async def __aenter__(self) -> Any:
+                            return await h()
+
+                        async def __aexit__(self, *args_inner: Any) -> None:
+                            pass
+
+                    return _AsyncWrap()
                 return h
 
         monkeypatch.setattr(httpx, "AsyncClient", _Client)
@@ -435,3 +496,182 @@ async def test_llm_adapter_fences_retry_404_and_timeout(monkeypatch: pytest.Monk
     _setup([_Resp(500, "")])
     qs_fb, mid_fb = await adapter.draft_questions([("pages", None)])
     assert mid_fb == "static-library-v1" and len(qs_fb) == 1
+
+
+# ---------- High/Medium security regression tests ----------
+
+
+def test_production_config_fails_closed_on_weak_or_test_values() -> None:
+    base: dict[str, Any] = {
+        "app_env": "production",
+        "cookie_secure": True,
+        "app_origin": "https://app.example",
+        "ip_hash_secret": "a" * 32,
+        "purge_cron_secret": "b" * 32,
+        "turnstile_site_key": "0x4AAAAAA_REAL_SITE_KEY",
+        "turnstile_secret_key": "0x4AAAAAA_REAL_SECRET_KEY",
+    }
+    Settings(**base)  # Valid prod config passes
+
+    for bad_override in (
+        {"cookie_secure": False},
+        {"app_origin": "http://app.example"},
+        {"ip_hash_secret": "short"},
+        {"purge_cron_secret": "", "cron_secret": ""},
+        {"turnstile_site_key": "1x00000000000000000000AA"},
+        {"turnstile_secret_key": "1x0000000000000000000000000000000AA"},
+        {"ai_mode": "live", "paid_llm_base_url": "http://insecure.example/v1"},
+    ):
+        with pytest.raises(ValueError, match="Invalid production configuration"):
+            Settings(**{**base, **bad_override})
+
+
+def test_xff_spoofing_uses_rightmost_trusted_hop() -> None:
+    from starlette.requests import Request
+
+    from briefready.api.deps import get_client_ip_hash
+
+    settings = Settings(ip_hash_secret="k" * 32, trusted_proxy_hops=1)
+
+    def _req(xff: str) -> Request:
+        scope = {
+            "type": "http",
+            "method": "GET",
+            "path": "/",
+            "headers": [(b"x-forwarded-for", xff.encode("latin1"))],
+            "client": ("10.0.0.1", 1234),
+        }
+        return Request(scope)
+
+    h1 = get_client_ip_hash(_req("1.1.1.1, 203.0.113.9"), settings)
+    h2 = get_client_ip_hash(_req("9.9.9.9, 203.0.113.9"), settings)
+    h_real = get_client_ip_hash(_req("203.0.113.9"), settings)
+    assert h1 == h2 == h_real
+
+
+@pytest.mark.asyncio
+async def test_llm_adapter_caps_oversized_response_and_claims(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clause = Clause(id=1, text="Build a website.", start=0, end=16)
+    settings = Settings(
+        ai_mode="prototype",
+        openrouter_api_key="fake-key",
+        openrouter_model="test/model",
+        llm_total_timeout_seconds=2.0,
+    )
+    adapter = LLMAdapter(settings)
+
+    class _StreamResp:
+        def __init__(self, raw: bytes):
+            self.status_code = 200
+            self._raw = raw
+
+        async def __aenter__(self) -> _StreamResp:
+            return self
+
+        async def __aexit__(self, *args: Any) -> None:
+            pass
+
+        async def aiter_bytes(self):
+            yield self._raw
+
+    def _patch(raw: bytes) -> None:
+        class _Client:
+            def __init__(self, *args: Any, **kwargs: Any) -> None:
+                pass
+
+            async def __aenter__(self) -> _Client:
+                return self
+
+            async def __aexit__(self, *args: Any) -> None:
+                pass
+
+            def stream(self, *args: Any, **kwargs: Any) -> _StreamResp:
+                return _StreamResp(raw)
+
+        monkeypatch.setattr(httpx, "AsyncClient", _Client)
+
+    # Response exceeding 256 KB falls back to rules
+    _patch(b"x" * 270_000)
+    fb_big = await adapter.extract_claims([clause])
+    assert fb_big.mode == "rules" and fb_big.model_id == "rules-fallback"
+
+    # Array exceeding 200 claims falls back to rules
+    too_many = {
+        "claims": [{"clause_id": 1, "quote": "website", "slot": "deliverables"} for _ in range(205)]
+    }
+    outer = json.dumps({"choices": [{"message": {"content": json.dumps(too_many)}}]}).encode()
+    _patch(outer)
+    fb_many = await adapter.extract_claims([clause])
+    assert fb_many.mode == "rules" and fb_many.model_id == "rules-fallback"
+
+
+def test_workspace_get_csrf_stable_and_nul_stripped_on_questions_and_link_expiry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _make_client(monkeypatch)
+    ws = client.post("/api/workspace", headers={"X-Captcha-Token": "test-pass"})
+    assert ws.status_code == 200
+    csrf_initial = ws.json()["csrf_token"]
+    try:
+        # GET /api/workspace returns stable CSRF token across tabs (no rotation invalidation)
+        g1 = client.get("/api/workspace")
+        g2 = client.get("/api/workspace")
+        assert g1.status_code == 200 and g2.status_code == 200
+        assert g1.json()["csrf_token"] == csrf_initial
+        assert g2.json()["csrf_token"] == csrf_initial
+
+        proj = client.post(
+            "/api/projects",
+            headers={"X-CSRF-Token": csrf_initial, "X-Captcha-Token": "test-pass"},
+            json={"title": "Sec test", "text": "Build a website."},
+        ).json()
+        pid = proj["id"]
+
+        # NUL bytes in custom question body/options stripped (never 500!)
+        q = client.post(
+            f"/api/projects/{pid}/questions",
+            headers={"X-CSRF-Token": csrf_initial},
+            json={
+                "slot": "features",
+                "text": "Need\x00 gallery?",
+                "options": [{"label": "Yes\x00 please"}, {"label": "No\x00 thanks"}],
+            },
+        )
+        assert q.status_code == 201, q.text
+        assert "\x00" not in q.json()["text"]
+        assert all("\x00" not in o["label"] for o in q.json()["options"])
+
+        # Approve & create link, verify naive and >30d expiry rejected with 422
+        client.patch(
+            f"/api/questions/{q.json()['id']}",
+            headers={"X-CSRF-Token": csrf_initial},
+            json={"approved": True, "revision": 1},
+        )
+        lk = client.post(
+            f"/api/projects/{pid}/answer-links",
+            headers={"X-CSRF-Token": csrf_initial},
+            json={},
+        ).json()
+
+        r_naive = client.patch(
+            f"/api/links/{lk['id']}",
+            headers={"X-CSRF-Token": csrf_initial},
+            json={"expires_at": "2027-01-05T00:00:00"},
+        )
+        assert r_naive.status_code == 422
+
+        r_far = client.patch(
+            f"/api/links/{lk['id']}",
+            headers={"X-CSRF-Token": csrf_initial},
+            json={"expires_at": "2099-01-01T00:00:00+00:00"},
+        )
+        assert r_far.status_code == 422
+    finally:
+        client.request(
+            "DELETE",
+            "/api/workspace",
+            headers={"X-CSRF-Token": csrf_initial},
+            json={"confirm": True},
+        )

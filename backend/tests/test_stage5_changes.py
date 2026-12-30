@@ -264,3 +264,55 @@ def test_stage5_review_change_requires_explicit_outcome_and_reply_triggers_diff(
         assert ok.json()["new_version_id"] is not None
     finally:
         _delete_ws(client, csrf)
+
+
+def test_stage5_stale_second_change_on_superseded_item_returns_409(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _setup(monkeypatch)
+    csrf, proj = _create_ws_and_proj(client, "Stale change test", "Build a 5-page website.")
+    pid = proj["id"]
+    try:
+        client.post(
+            f"/api/projects/{pid}/scope-versions",
+            headers={"X-CSRF-Token": csrf},
+            json={"revision": proj["revision"]},
+        )
+        # Follow-up 1 proposes changing 5-page -> 8-page
+        rev = client.get(f"/api/projects/{pid}").json()["revision"]
+        f1 = client.post(
+            f"/api/projects/{pid}/messages",
+            headers={"X-CSRF-Token": csrf, "X-Captcha-Token": "test-pass"},
+            json={"kind": "FOLLOWUP", "text": "Make it an 8-page site.", "revision": rev},
+        ).json()
+        c1 = next(c for c in f1["changes"] if c["new_quote"].lower() == "8-page")
+
+        # Follow-up 2 ALSO proposes changing the same v1 5-page -> 10-page
+        f2 = client.post(
+            f"/api/projects/{pid}/messages",
+            headers={"X-CSRF-Token": csrf, "X-Captcha-Token": "test-pass"},
+            json={
+                "kind": "FOLLOWUP",
+                "text": "Make it a 10-page site.",
+                "revision": f1["revision"],
+            },
+        ).json()
+        c2 = next(c for c in f2["changes"] if c["new_quote"].lower() == "10-page")
+
+        # Accept c1 -> supersedes 5-page and creates v2
+        r1 = client.patch(
+            f"/api/changes/{c1['id']}",
+            headers={"X-CSRF-Token": csrf},
+            json={"decision": "ACCEPTED", "revision": c1["revision"]},
+        )
+        assert r1.status_code == 200, r1.text
+
+        # Now accepting stale c2 (targets v1's 5-page which is no longer in v2) -> 409
+        r2 = client.patch(
+            f"/api/changes/{c2['id']}",
+            headers={"X-CSRF-Token": csrf},
+            json={"decision": "ACCEPTED", "revision": c2["revision"]},
+        )
+        assert r2.status_code == 409
+    finally:
+        _delete_ws(client, csrf)

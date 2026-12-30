@@ -8,7 +8,11 @@ from sqlalchemy.orm import Session
 
 from briefready.adapters.llm import LLMAdapter
 from briefready.config import Settings
-from briefready.db.repositories import check_and_increment_daily_global_cap, record_event
+from briefready.db.repositories import (
+    check_and_increment_daily_global_cap,
+    is_daily_global_cap_reached,
+    record_event,
+)
 from briefready.db.session import set_workspace_context
 from briefready.domain import (
     RULE_VERSION,
@@ -40,13 +44,20 @@ async def run_analysis_without_tx(
     use_rules_cap = False
     if settings.ai_mode in {"prototype", "live"}:
         with db_session_factory() as s:
-            within_cap = check_and_increment_daily_global_cap(
+            if is_daily_global_cap_reached(
                 s,
                 "global_model_calls",
                 cap=settings.daily_global_model_call_cap,
-            )
-        if not within_cap:
-            use_rules_cap = True
+            ):
+                use_rules_cap = True
+            elif llm_adapter.is_configured():
+                within_cap = check_and_increment_daily_global_cap(
+                    s,
+                    "global_model_calls",
+                    cap=settings.daily_global_model_call_cap,
+                )
+                if not within_cap:
+                    use_rules_cap = True
 
     if use_rules_cap:
         raw_claims = rules_fallback.extract_rules_claims(split.clauses)

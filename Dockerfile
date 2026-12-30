@@ -6,7 +6,7 @@ WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json* ./
 RUN npm ci
 COPY frontend/ ./
-ARG VITE_TURNSTILE_SITE_KEY=1x00000000000000000000AA
+ARG VITE_TURNSTILE_SITE_KEY=""
 ENV VITE_TURNSTILE_SITE_KEY=${VITE_TURNSTILE_SITE_KEY}
 RUN npm run build
 
@@ -28,7 +28,7 @@ RUN uv sync --no-dev --frozen
 COPY alembic.ini ./
 COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
 
-RUN useradd --create-home --shell /bin/false appuser && chown -R appuser:appuser /app
+RUN useradd --create-home --shell /bin/false appuser && chmod -R a+rX /app
 USER appuser
 
 EXPOSE 8000

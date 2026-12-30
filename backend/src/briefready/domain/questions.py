@@ -81,7 +81,7 @@ def sanitize_options(raw_options: list[dict[str, object]]) -> list[DraftedOption
     seen: set[str] = set()
     out: list[DraftedOption] = []
     for raw in raw_options:
-        label_raw = str(raw.get("label", "")).strip()
+        label_raw = normalize_text(str(raw.get("label", ""))).strip()
         cleaned = strip_prices(label_raw)[:140]
         if not cleaned:
             continue

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
 
@@ -7,6 +8,7 @@ import httpx
 
 logger = logging.getLogger("briefready.captcha")
 
+_MAX_CAPTCHA_RESPONSE_BYTES = 16_384  # 16 KB
 _TEST_ALWAYS_PASS_SECRET = "1x0000000000000000000000000000000AA"  # noqa: S105
 _TEST_ALWAYS_FAIL_SECRET = "2x0000000000000000000000000000000AA"  # noqa: S105
 
@@ -56,18 +58,28 @@ class TurnstileVerifier:
             payload["remoteip"] = remote_ip
 
         try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                resp = await client.post(self._verify_url, data=payload)
-            if resp.status_code != 200:
-                logger.warning("captcha_verify_http_error status=%s", resp.status_code)
-                return CaptchaResult(
-                    ok=False,
-                    unavailable=True,
-                    error_message=(
-                        "Verification service is temporarily unavailable. Please retry in a moment."
-                    ),
-                )
-            data = resp.json()
+            async with (
+                httpx.AsyncClient(timeout=5.0) as client,
+                client.stream("POST", self._verify_url, data=payload) as resp,
+            ):
+                if resp.status_code != 200:
+                    logger.warning("captcha_verify_http_error status=%s", resp.status_code)
+                    return CaptchaResult(
+                        ok=False,
+                        unavailable=True,
+                        error_message=(
+                            "Verification service is temporarily unavailable. "
+                            "Please retry in a moment."
+                        ),
+                    )
+                chunks: list[bytes] = []
+                total = 0
+                async for chunk in resp.aiter_bytes():
+                    total += len(chunk)
+                    if total > _MAX_CAPTCHA_RESPONSE_BYTES:
+                        raise ValueError("captcha_response_too_large")
+                    chunks.append(chunk)
+                data = json.loads(b"".join(chunks).decode("utf-8"))
         except httpx.HTTPError, ValueError:
             logger.warning("captcha_verify_unavailable")
             return CaptchaResult(

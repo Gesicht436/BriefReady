@@ -732,6 +732,7 @@ def create_checklist_item(
     workspace_id: uuid.UUID,
     project_id: uuid.UUID,
     label: str,
+    max_items: int = 200,
 ) -> dict[str, Any]:
     set_workspace_context(session, workspace_id)
     exists = session.execute(
@@ -739,6 +740,15 @@ def create_checklist_item(
     ).first()
     if not exists:
         raise NotFoundError("Project not found.")
+
+    curr_count = int(
+        session.execute(
+            text("SELECT count(*) FROM checklist_items WHERE project_id = :pid"),
+            {"pid": project_id},
+        ).scalar_one()
+    )
+    if curr_count >= max_items:
+        raise ValueError(f"Checklist item limit reached ({max_items} per project).")
 
     cid = uuid.uuid4()
     session.execute(

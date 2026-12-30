@@ -13,6 +13,7 @@ from briefready.adapters.llm import LLMAdapter
 from briefready.config import Settings
 from briefready.db.repositories import (
     check_and_increment_daily_global_cap,
+    is_daily_global_cap_reached,
     record_audit,
     record_event,
 )
@@ -98,8 +99,13 @@ async def draft_questions_for_project(
     use_static = False
     if settings.ai_mode in {"prototype", "live"} and slots_with_quotes:
         with session_factory() as s:
-            if not check_and_increment_daily_global_cap(
+            if is_daily_global_cap_reached(
                 s, "global_model_calls", cap=settings.daily_global_model_call_cap
+            ) or (
+                llm_adapter.is_configured()
+                and not check_and_increment_daily_global_cap(
+                    s, "global_model_calls", cap=settings.daily_global_model_call_cap
+                )
             ):
                 use_static = True
 
@@ -163,11 +169,12 @@ async def draft_questions_for_project(
             opts_raw = cand.get("options") if cand else None
             sanitized = sanitize_options(list(opts_raw)) if isinstance(opts_raw, list) else []
             fallback = static_question_for_slot(slot, rank=rank, client_quote=quote_by_slot[slot])
-            body_text = (
-                str(cand["body"]).strip()[:400]
-                if cand and isinstance(cand.get("body"), str) and str(cand["body"]).strip()
-                else fallback.body
+            clean_cand_body = (
+                normalize_text(str(cand["body"])).strip()[:400]
+                if cand and isinstance(cand.get("body"), str)
+                else ""
             )
+            body_text = clean_cand_body or fallback.body
             options_final = sanitized if len(sanitized) >= 2 else fallback.options
             opts_json = [
                 {
@@ -242,6 +249,7 @@ def add_custom_question(
     slot: str,
     body: str,
     raw_options: list[dict[str, object]],
+    max_questions: int = 50,
 ) -> dict[str, Any]:
     set_workspace_context(session, workspace_id)
     exists = session.execute(
@@ -249,6 +257,19 @@ def add_custom_question(
     ).first()
     if not exists:
         raise NotFoundError("Project not found.")
+
+    q_count = int(
+        session.execute(
+            text("SELECT count(*) FROM questions WHERE project_id = :pid"),
+            {"pid": project_id},
+        ).scalar_one()
+    )
+    if q_count >= max_questions:
+        raise ValidationDomainError(f"Question limit reached ({max_questions} per project).")
+
+    clean_body = normalize_text(body).strip()
+    if not clean_body:
+        raise ValidationDomainError("Question text cannot be empty.")
 
     sanitized = sanitize_options(raw_options)
     if len(sanitized) < 2:
@@ -278,7 +299,7 @@ def add_custom_question(
             "pid": project_id,
             "wid": workspace_id,
             "slot": slot,
-            "body": body.strip(),
+            "body": clean_body,
             "rank": rank,
             "opts": json.dumps(opts_json),
         },
@@ -290,7 +311,7 @@ def add_custom_question(
     return {
         "id": str(qid),
         "slot": slot,
-        "text": body.strip(),
+        "text": clean_body,
         "rank": rank,
         "options": opts_json,
         "approved": False,
@@ -325,7 +346,12 @@ def update_question(
     if not curr:
         raise NotFoundError("Question not found.")
 
-    new_body = curr["body"] if body is None else body.strip()
+    if body is None:
+        new_body = curr["body"]
+    else:
+        new_body = normalize_text(body).strip()
+        if not new_body:
+            raise ValidationDomainError("Question text cannot be empty.")
     if raw_options is not None:
         sanitized = sanitize_options(raw_options)
         if len(sanitized) < 2:
@@ -506,6 +532,14 @@ def update_link_expiry(
     link_id: uuid.UUID,
     expires_at: datetime,
 ) -> dict[str, Any]:
+    if expires_at.tzinfo is None or expires_at.utcoffset() is None:
+        raise ValidationDomainError("Expiry timestamp must include a timezone offset.")
+    exp_utc = expires_at.astimezone(UTC)
+    now_utc = datetime.now(UTC)
+    if exp_utc > now_utc + timedelta(days=30, minutes=5):
+        raise ValidationDomainError("Link expiry cannot be more than 30 days from now.")
+    if exp_utc < now_utc - timedelta(days=365):
+        raise ValidationDomainError("Link expiry timestamp is too far in the past.")
     set_workspace_context(session, workspace_id)
     row = (
         session.execute(
@@ -516,7 +550,7 @@ def update_link_expiry(
             RETURNING id, purpose, project_id, expires_at, revoked_at, consumed_at
             """
             ),
-            {"lid": link_id, "exp": expires_at},
+            {"lid": link_id, "exp": exp_utc},
         )
         .mappings()
         .first()
@@ -1002,14 +1036,39 @@ async def ingest_pasted_reply(
     if not normalized.strip():
         raise ValidationDomainError("Reply text cannot be empty.")
 
+    with session_factory() as s:
+        set_workspace_context(s, workspace_id)
+        exists = s.execute(
+            text("SELECT 1 FROM projects WHERE id = :pid"), {"pid": project_id}
+        ).first()
+        if not exists:
+            raise NotFoundError("Project not found.")
+        msg_count = int(
+            s.execute(
+                text("SELECT count(*) FROM messages WHERE project_id = :pid"),
+                {"pid": project_id},
+            ).scalar_one()
+        )
+        if msg_count >= settings.max_messages_per_project:
+            raise ValidationDomainError(
+                f"Message limit reached ({settings.max_messages_per_project} per project)."
+            )
+
     split = split_clauses(normalized)
     use_rules_cap = False
     if settings.ai_mode in {"prototype", "live"}:
         with session_factory() as s:
-            if not check_and_increment_daily_global_cap(
+            if is_daily_global_cap_reached(
                 s,
                 "global_model_calls",
                 cap=settings.daily_global_model_call_cap,
+            ) or (
+                llm_adapter.is_configured()
+                and not check_and_increment_daily_global_cap(
+                    s,
+                    "global_model_calls",
+                    cap=settings.daily_global_model_call_cap,
+                )
             ):
                 use_rules_cap = True
 
@@ -1169,13 +1228,21 @@ async def ingest_pasted_reply(
                 unclear_slots_with_quotes.append((str(it_d["slot"]), str(it_d["quote"])))
 
     if unclear_slots_with_quotes:
-        use_static_q = False
-        if settings.ai_mode in {"prototype", "live"}:
+        # Skip a second live LLM call if extraction already fell back to rules or cap was hit
+        use_static_q = use_rules_cap or proposal_mode == "rules"
+        if not use_static_q and settings.ai_mode in {"prototype", "live"}:
             with session_factory() as s:
-                if not check_and_increment_daily_global_cap(
+                if is_daily_global_cap_reached(
                     s,
                     "global_model_calls",
                     cap=settings.daily_global_model_call_cap,
+                ) or (
+                    llm_adapter.is_configured()
+                    and not check_and_increment_daily_global_cap(
+                        s,
+                        "global_model_calls",
+                        cap=settings.daily_global_model_call_cap,
+                    )
                 ):
                     use_static_q = True
 
@@ -1217,11 +1284,12 @@ async def ingest_pasted_reply(
                 fallback = static_question_for_slot(
                     slot_k, rank=max_rank + 1 + idx, client_quote=q_txt
                 )
-                body_text = (
-                    str(cand["body"]).strip()[:400]
-                    if cand and isinstance(cand.get("body"), str) and str(cand["body"]).strip()
-                    else fallback.body
+                clean_cand_body = (
+                    normalize_text(str(cand["body"])).strip()[:400]
+                    if cand and isinstance(cand.get("body"), str)
+                    else ""
                 )
+                body_text = clean_cand_body or fallback.body
                 options_final = sanitized if len(sanitized) >= 2 else fallback.options
                 opts_json = [
                     {

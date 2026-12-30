@@ -1,9 +1,19 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, Self
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+TURNSTILE_TEST_SITE_KEY = "1x00000000000000000000AA"
+TURNSTILE_TEST_SECRETS = frozenset(
+    {
+        "1x0000000000000000000000000000000AA",
+        "2x0000000000000000000000000000000AA",
+        "3x0000000000000000000000000000000AA",
+    }
+)
 
 
 class Settings(BaseSettings):
@@ -30,7 +40,13 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     session_ttl_days: int = 30
     trusted_proxy_ip_header: str = "x-forwarded-for"
+    trusted_proxy_hops: int = 1
     max_body_bytes: int = 65_536  # 64 KB
+    max_projects_per_workspace: int = 100
+    max_questions_per_project: int = 50
+    max_checklist_per_project: int = 200
+    max_scope_versions_per_project: int = 50
+    max_messages_per_project: int = 100
 
     ai_mode: Literal["mock", "prototype", "live"] = "mock"
     openrouter_api_key: str = ""
@@ -46,6 +62,35 @@ class Settings(BaseSettings):
     turnstile_verify_url: str = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 
     frontend_dist_dir: str = "frontend/dist"
+
+    @model_validator(mode="after")
+    def validate_production_security(self) -> Self:
+        if self.trusted_proxy_hops < 1:
+            raise ValueError("TRUSTED_PROXY_HOPS must be >= 1.")
+        if self.app_env != "production":
+            return self
+        errors: list[str] = []
+        if not self.cookie_secure:
+            errors.append("COOKIE_SECURE must be true in production.")
+        if not self.app_origin.startswith("https://"):
+            errors.append("APP_ORIGIN must use https:// in production.")
+        if len(self.ip_hash_secret) < 32:
+            errors.append("IP_HASH_SECRET must be at least 32 characters in production.")
+        if max(len(self.purge_cron_secret), len(self.cron_secret)) < 32:
+            errors.append("PURGE_CRON_SECRET or CRON_SECRET must be >= 32 characters in prod.")
+        if not self.turnstile_secret_key or self.turnstile_secret_key in TURNSTILE_TEST_SECRETS:
+            errors.append("TURNSTILE_SECRET_KEY must be a real key in production.")
+        if not self.turnstile_site_key or self.turnstile_site_key == TURNSTILE_TEST_SITE_KEY:
+            errors.append("TURNSTILE_SITE_KEY must be a real key in production.")
+        if (
+            self.ai_mode == "live"
+            and self.paid_llm_base_url
+            and not self.paid_llm_base_url.startswith("https://")
+        ):
+            errors.append("PAID_LLM_BASE_URL must use https:// in production.")
+        if errors:
+            raise ValueError("Invalid production configuration: " + " ".join(errors))
+        return self
 
     @property
     def session_cookie_name(self) -> str:
