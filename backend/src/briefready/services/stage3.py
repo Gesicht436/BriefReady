@@ -990,8 +990,14 @@ async def ingest_pasted_reply(
     expected_revision: int,
     settings: Settings,
     llm_adapter: LLMAdapter,
+    kind: str = "REPLY",
 ) -> dict[str, Any]:
-    """Run a pasted client email REPLY through the gate; store labelled PASTED_REPLY."""
+    """Run a pasted REPLY or FOLLOWUP through the gate, diff against locked scope, and draft Qs."""
+    from briefready.services.stage5 import classify_and_insert_changes
+
+    if kind not in {"REPLY", "FOLLOWUP"}:
+        raise ValidationDomainError("Message kind must be REPLY or FOLLOWUP.")
+
     normalized = normalize_text(raw_text)
     if not normalized.strip():
         raise ValidationDomainError("Reply text cannot be empty.")
@@ -1020,6 +1026,8 @@ async def ingest_pasted_reply(
         proposal_model_id = proposal.model_id
 
     gated, coverage = evaluate_claims(split.clauses, raw_claims, source=ItemSource.PASTED_REPLY)
+    inserted_items: list[dict[str, Any]] = []
+    has_locked_version = False
 
     with session_factory() as s:
         set_workspace_context(s, workspace_id)
@@ -1043,9 +1051,15 @@ async def ingest_pasted_reply(
         s.execute(
             text(
                 "INSERT INTO messages (id, project_id, workspace_id, kind, body) "
-                "VALUES (:id, :pid, :wid, 'REPLY', :body)"
+                "VALUES (:id, :pid, :wid, :kind, :body)"
             ),
-            {"id": msg_id, "pid": project_id, "wid": workspace_id, "body": normalized},
+            {
+                "id": msg_id,
+                "pid": project_id,
+                "wid": workspace_id,
+                "kind": kind,
+                "body": normalized,
+            },
         )
         clauses_json = [
             {
@@ -1084,6 +1098,7 @@ async def ingest_pasted_reply(
             },
         )
         for it in gated:
+            iid = uuid.uuid4()
             s.execute(
                 text(
                     """
@@ -1098,7 +1113,7 @@ async def ingest_pasted_reply(
                     """
                 ),
                 {
-                    "id": uuid.uuid4(),
+                    "id": iid,
                     "aid": aid,
                     "pid": project_id,
                     "wid": workspace_id,
@@ -1111,13 +1126,139 @@ async def ingest_pasted_reply(
                     "rs": it.reason,
                 },
             )
+            inserted_items.append(
+                {
+                    "id": str(iid),
+                    "slot": it.slot,
+                    "polarity": it.polarity.value,
+                    "quote": it.quote,
+                    "status": it.status.value,
+                }
+            )
+
+        sv_exists = s.execute(
+            text("SELECT 1 FROM scope_versions WHERE project_id = :pid LIMIT 1"),
+            {"pid": project_id},
+        ).first()
+        has_locked_version = sv_exists is not None
+        if has_locked_version:
+            classify_and_insert_changes(
+                s,
+                workspace_id=workspace_id,
+                project_id=project_id,
+                inserted_items=inserted_items,
+            )
+
         record_event(s, "analysis_completed", workspace_id)
+        if proposal_mode == "rules":
+            record_event(s, "rules_mode_used", workspace_id)
         s.execute(
             text("UPDATE workspaces SET last_active_at = now() WHERE id = :id"),
             {"id": workspace_id},
         )
         s.commit()
 
+    # Spec §5 (user choice A3): delegate question drafting for Unclear follow-up claims to AI
+    # outside any DB transaction, creating unapproved drafts for the freelancer to review.
+    unclear_slots_with_quotes: list[tuple[str, str | None]] = []
+    if has_locked_version:
+        seen_unclear_slots: set[str] = set()
+        for it_d in inserted_items:
+            if it_d["status"] == "UNCLEAR" and it_d["slot"] not in seen_unclear_slots:
+                seen_unclear_slots.add(str(it_d["slot"]))
+                unclear_slots_with_quotes.append((str(it_d["slot"]), str(it_d["quote"])))
+
+    if unclear_slots_with_quotes:
+        use_static_q = False
+        if settings.ai_mode in {"prototype", "live"}:
+            with session_factory() as s:
+                if not check_and_increment_daily_global_cap(
+                    s,
+                    "global_model_calls",
+                    cap=settings.daily_global_model_call_cap,
+                ):
+                    use_static_q = True
+
+        if use_static_q:
+            drafted_raw: list[dict[str, object]] = []
+            for rank_i, (slot_k, q_txt) in enumerate(unclear_slots_with_quotes):
+                dq = static_question_for_slot(slot_k, rank=rank_i, client_quote=q_txt)
+                drafted_raw.append(
+                    {
+                        "slot": dq.slot,
+                        "body": dq.body,
+                        "options": [
+                            {
+                                "id": o.id,
+                                "label": o.label,
+                                "concrete": o.concrete,
+                                "visual_key": o.visual_key,
+                            }
+                            for o in dq.options
+                        ],
+                    }
+                )
+        else:
+            drafted_raw, _model_id = await llm_adapter.draft_questions(unclear_slots_with_quotes)
+
+        raw_by_slot = {str(q.get("slot")): q for q in drafted_raw if isinstance(q.get("slot"), str)}
+        with session_factory() as s:
+            set_workspace_context(s, workspace_id)
+            max_rank = int(
+                s.execute(
+                    text("SELECT COALESCE(MAX(rank), -1) FROM questions WHERE project_id = :pid"),
+                    {"pid": project_id},
+                ).scalar_one()
+            )
+            for idx, (slot_k, q_txt) in enumerate(unclear_slots_with_quotes):
+                cand = raw_by_slot.get(slot_k)
+                opts_raw = cand.get("options") if cand else None
+                sanitized = sanitize_options(list(opts_raw)) if isinstance(opts_raw, list) else []
+                fallback = static_question_for_slot(
+                    slot_k, rank=max_rank + 1 + idx, client_quote=q_txt
+                )
+                body_text = (
+                    str(cand["body"]).strip()[:400]
+                    if cand and isinstance(cand.get("body"), str) and str(cand["body"]).strip()
+                    else fallback.body
+                )
+                options_final = sanitized if len(sanitized) >= 2 else fallback.options
+                opts_json = [
+                    {
+                        "id": o.id,
+                        "label": o.label,
+                        "concrete": o.concrete,
+                        "visual_key": o.visual_key,
+                    }
+                    for o in options_final
+                ]
+                s.execute(
+                    text(
+                        """
+                        INSERT INTO questions (
+                            id, project_id, workspace_id, slot, body, rank,
+                            options, approved, revision
+                        )
+                        VALUES (
+                            :id, :pid, :wid, :slot, :body, :rank,
+                            CAST(:opts AS jsonb), false, 1
+                        )
+                        """
+                    ),
+                    {
+                        "id": uuid.uuid4(),
+                        "pid": project_id,
+                        "wid": workspace_id,
+                        "slot": slot_k,
+                        "body": body_text,
+                        "rank": max_rank + 1 + idx,
+                        "opts": json.dumps(opts_json),
+                    },
+                )
+            record_event(s, "questions_drafted", workspace_id)
+            s.commit()
+
+    with session_factory() as s:
         _ = compute_missing_slots(normalized, [it.slot for it in gated])
         full = load_full_project(s, workspace_id=workspace_id, project_id=project_id)
         assert full is not None

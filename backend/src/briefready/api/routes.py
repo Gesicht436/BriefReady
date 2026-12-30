@@ -35,6 +35,8 @@ from briefready.api.schemas import (
     HealthResponse,
     LinkUpdatedResponse,
     LockScopeRequest,
+    PatchChangeRequest,
+    PatchChangeResponse,
     PatchChecklistItemRequest,
     PatchItemRequest,
     PatchLinkRequest,
@@ -97,6 +99,7 @@ from briefready.services.stage4 import (
     record_pasted_approval,
     submit_client_approval,
 )
+from briefready.services.stage5 import decide_change
 from briefready.services.workspace import (
     delete_workspace_permanently,
     forget_current_session,
@@ -752,6 +755,7 @@ async def post_project_message(
             expected_revision=payload.revision,
             settings=settings,
             llm_adapter=LLMAdapter(settings),
+            kind=payload.kind,
         )
     except (RevisionConflictError, NotFoundError, ValidationDomainError) as exc:
         raise _handle_domain_err(exc) from exc
@@ -879,6 +883,30 @@ def post_pasted_approval(
     except (NotFoundError, ValidationDomainError) as exc:
         raise _handle_domain_err(exc) from exc
     return ApprovalSummarySchema.model_validate(ap)
+
+
+@router.patch("/changes/{change_id}", response_model=PatchChangeResponse)
+def patch_change(
+    change_id: uuid.UUID,
+    request: Request,
+    payload: PatchChangeRequest,
+) -> PatchChangeResponse:
+    auth = require_workspace(request, require_csrf=True)
+    enforce_rate_limit(f"write_ws_m:{auth.workspace_id}", limit=60, window_seconds=60)
+    try:
+        with db_session() as s:
+            result = decide_change(
+                s,
+                workspace_id=auth.workspace_id,
+                change_id=change_id,
+                decision=payload.decision,
+                outcome=payload.outcome,
+                locked_item_id=payload.locked_item_id,
+                expected_revision=payload.revision,
+            )
+    except (RevisionConflictError, NotFoundError, ValidationDomainError) as exc:
+        raise _handle_domain_err(exc) from exc
+    return PatchChangeResponse.model_validate(result)
 
 
 @router.get("/client/link", response_model=ClientLinkPurposeResponse)

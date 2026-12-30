@@ -243,6 +243,44 @@ class SubmitClientApprovalResponse(StrictModel):
     comment: str | None = None
 
 
+class LockedCandidateSchema(StrictModel):
+    id: str
+    slot: str
+    polarity: Literal["INCLUDE", "EXCLUDE"]
+    quote: str
+
+
+class ChangeReceiptSchema(StrictModel):
+    id: str
+    base_version_id: str
+    base_version_sequence: int
+    item_id: str
+    locked_item_id: str | None = None
+    old_quote: str | None = None
+    new_quote: str
+    slot: str
+    polarity: Literal["INCLUDE", "EXCLUDE"]
+    status: Literal["CONFIRMED", "UNCLEAR"]
+    source: str
+    outcome: Literal["REPEAT", "CHANGED", "REMOVES", "NEW", "REVIEW"]
+    decision: Literal["PENDING", "ACCEPTED", "REJECTED"]
+    revision: int
+    created_at: str
+    locked_candidates: list[LockedCandidateSchema] = Field(default_factory=list)
+
+
+class PatchChangeRequest(StrictModel):
+    decision: Literal["ACCEPTED", "REJECTED"]
+    outcome: Literal["REPEAT", "CHANGED", "REMOVES", "NEW", "REVIEW"] | None = None
+    locked_item_id: str | None = None
+    revision: int = Field(ge=1)
+
+
+class PatchChangeResponse(StrictModel):
+    change: ChangeReceiptSchema
+    new_version_id: str | None = None
+
+
 class ProjectDetailResponse(StrictModel):
     id: str
     title: str
@@ -255,6 +293,7 @@ class ProjectDetailResponse(StrictModel):
     links: list[LinkSummarySchema] = Field(default_factory=list)
     messages: list[MessageSummarySchema] = Field(default_factory=list)
     scope_versions: list[ScopeVersionSchema] = Field(default_factory=list)
+    changes: list[ChangeReceiptSchema] = Field(default_factory=list)
 
 
 class DraftQuestionsRequest(StrictModel):

@@ -495,6 +495,10 @@ def load_full_project(
     else:
         state = "draft"
 
+    from briefready.services.stage5 import load_project_changes
+
+    changes = load_project_changes(session, project_id=project_id)
+
     return {
         "id": str(proj["id"]),
         "title": str(proj["title"]),
@@ -517,6 +521,7 @@ def load_full_project(
         "links": links,
         "messages": messages,
         "scope_versions": scope_versions,
+        "changes": changes,
     }
 
 

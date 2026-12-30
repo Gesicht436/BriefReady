@@ -34,10 +34,12 @@ def extract_rules_claims(clauses: list[Clause]) -> list[dict[str, object]]:
         text = clause.text
 
         # Explicit exclusions (mask exception phrases like "no later than" first!)
+        excluded_spans: list[tuple[int, int]] = []
         masked_for_exc = _mask_exceptions(text)
         for m in _EXCLUSION_RE.finditer(masked_for_exc):
             target = text[m.start(1) : m.end(1)].strip()
             if target:
+                excluded_spans.append((m.start(1), m.end(1)))
                 claims.append(
                     {
                         "clause_id": clause.id,
@@ -60,6 +62,7 @@ def extract_rules_claims(clauses: list[Clause]) -> list[dict[str, object]]:
                     t_end = m.end() + tail_match.end(1)
                     tail_target = text[t_start:t_end].strip()
                     if tail_target:
+                        excluded_spans.append((t_start, t_end))
                         claims.append(
                             {
                                 "clause_id": clause.id,
@@ -71,10 +74,14 @@ def extract_rules_claims(clauses: list[Clause]) -> list[dict[str, object]]:
                             }
                         )
 
-        # Deliverable keywords
+        # Deliverable keywords (skip matches already captured as explicit exclusions)
         for kw in all_keywords:
             kw_match = re.search(rf"(?<!\w){re.escape(kw)}(?!\w)", text, re.IGNORECASE)
             if kw_match:
+                if any(
+                    es <= kw_match.start() and kw_match.end() <= ee for es, ee in excluded_spans
+                ):
+                    continue
                 claims.append(
                     {
                         "clause_id": clause.id,
