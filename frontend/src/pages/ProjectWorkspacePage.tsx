@@ -397,7 +397,7 @@ export function ProjectWorkspacePage({
           <button
             type="button"
             onClick={onBack}
-            className="mb-1.5 inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-indigo hover:underline"
+            className="mb-1.5 inline-flex min-h-[28px] cursor-pointer items-center gap-1.5 py-1 text-xs font-medium text-indigo hover:underline"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             {readOnly ? 'Back to BriefReady' : 'Back to dashboard'}

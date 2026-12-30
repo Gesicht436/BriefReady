@@ -2,7 +2,7 @@ import * as Checkbox from '@radix-ui/react-checkbox';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Check, KeyRound, LogOut, MoreHorizontal, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface WorkspaceMenuProps {
@@ -21,6 +21,7 @@ export function WorkspaceMenu({
   const [rotating, setRotating] = useState(false);
   const [forgetOpen, setForgetOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   async function handleRotate() {
     setRotating(true);
@@ -37,6 +38,7 @@ export function WorkspaceMenu({
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild>
           <button
+            ref={triggerRef}
             type="button"
             className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line-strong bg-card px-3 py-1.5 text-xs font-medium text-ink hover:bg-subtle"
             aria-label="Workspace settings"
@@ -81,7 +83,15 @@ export function WorkspaceMenu({
       <Dialog.Root open={rotateOpen} onOpenChange={setRotateOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-[#1c1917]/40 backdrop-blur-[2px]" />
-          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,440px)] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line bg-card p-6 shadow-xl">
+          <Dialog.Content
+            onCloseAutoFocus={(e) => {
+              if (triggerRef.current) {
+                e.preventDefault();
+                triggerRef.current.focus();
+              }
+            }}
+            className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,440px)] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line bg-card p-6 shadow-xl"
+          >
             <Dialog.Title className="font-display text-xl font-semibold text-ink">
               Replace recovery link?
             </Dialog.Title>
@@ -129,6 +139,7 @@ export function WorkspaceMenu({
         confirmLabel="Forget browser"
         onConfirm={onForgetBrowser}
         onClose={() => setForgetOpen(false)}
+        returnFocusRef={triggerRef}
       />
 
       <ConfirmDialog
@@ -140,6 +151,7 @@ export function WorkspaceMenu({
         requireTypeText="DELETE"
         onConfirm={onDeleteWorkspace}
         onClose={() => setDeleteOpen(false)}
+        returnFocusRef={triggerRef}
       />
     </>
   );

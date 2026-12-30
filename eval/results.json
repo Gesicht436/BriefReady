@@ -1,0 +1,398 @@
+{
+  "dataset_version": "1.0.0-frozen",
+  "rules_only": {
+    "mode": "rules_only",
+    "requests": 40,
+    "requirement_recall_pct": 86.2,
+    "hits": 50,
+    "expected_total": 58,
+    "wrong_confirmed": 0,
+    "p50_ms": 0.91,
+    "p95_ms": 3.64,
+    "failures": [
+      {
+        "id": "r06",
+        "notes": [
+          "missed confirmed INCLUDE:'website'"
+        ]
+      },
+      {
+        "id": "r27",
+        "notes": [
+          "missed confirmed INCLUDE:'copywriting'",
+          "missed confirmed INCLUDE:'12 Aug'"
+        ]
+      },
+      {
+        "id": "r30",
+        "notes": [
+          "missed confirmed INCLUDE:'website'"
+        ]
+      },
+      {
+        "id": "r31",
+        "notes": [
+          "missed confirmed EXCLUDE:'forum'",
+          "missed confirmed INCLUDE:'website'"
+        ]
+      },
+      {
+        "id": "r32",
+        "notes": [
+          "missed confirmed INCLUDE:'landing page'"
+        ]
+      },
+      {
+        "id": "r39",
+        "notes": [
+          "missed confirmed INCLUDE:'app'"
+        ]
+      }
+    ]
+  },
+  "followups": {
+    "total": 15,
+    "correct": 15,
+    "accuracy_pct": 100.0,
+    "failures": []
+  },
+  "briefready_live": {
+    "mode": "briefready_live",
+    "model_id": "nvidia/nemotron-3.5-lightning:free",
+    "requests": 40,
+    "requirement_recall_pct": 86.2,
+    "hits": 50,
+    "expected_total": 58,
+    "wrong_confirmed": 0,
+    "fallbacks_to_rules": 40,
+    "p50_ms": 15007.06,
+    "p95_ms": 15017.8,
+    "failures": [
+      {
+        "id": "r06",
+        "mode": "rules",
+        "notes": [
+          "missed confirmed INCLUDE:'website'"
+        ]
+      },
+      {
+        "id": "r27",
+        "mode": "rules",
+        "notes": [
+          "missed confirmed INCLUDE:'copywriting'",
+          "missed confirmed INCLUDE:'12 Aug'"
+        ]
+      },
+      {
+        "id": "r30",
+        "mode": "rules",
+        "notes": [
+          "missed confirmed INCLUDE:'website'"
+        ]
+      },
+      {
+        "id": "r31",
+        "mode": "rules",
+        "notes": [
+          "missed confirmed EXCLUDE:'forum'",
+          "missed confirmed INCLUDE:'website'"
+        ]
+      },
+      {
+        "id": "r32",
+        "mode": "rules",
+        "notes": [
+          "missed confirmed INCLUDE:'landing page'"
+        ]
+      },
+      {
+        "id": "r39",
+        "mode": "rules",
+        "notes": [
+          "missed confirmed INCLUDE:'app'"
+        ]
+      }
+    ]
+  },
+  "plain_prompt_baseline": {
+    "mode": "plain_prompt_baseline",
+    "model_id": "nvidia/nemotron-3.5-lightning:free",
+    "requests": 40,
+    "requirement_recall_pct": 10.3,
+    "hits": 6,
+    "expected_total": 58,
+    "wrong_confirmed": 0,
+    "errors_or_timeouts": 37,
+    "p50_ms": 14812.24,
+    "p95_ms": 15013.98,
+    "failures": [
+      {
+        "id": "r01",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'website'"
+        ]
+      },
+      {
+        "id": "r03",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'website'",
+          "missed confirmed EXCLUDE:'blog'",
+          "missed confirmed EXCLUDE:'shop'"
+        ]
+      },
+      {
+        "id": "r04",
+        "error": true,
+        "notes": [
+          "missed confirmed EXCLUDE:'blog'",
+          "missed confirmed INCLUDE:'website'"
+        ]
+      },
+      {
+        "id": "r05",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'5-page'",
+          "missed confirmed INCLUDE:'site'"
+        ]
+      },
+      {
+        "id": "r06",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'website'"
+        ]
+      },
+      {
+        "id": "r07",
+        "error": true,
+        "notes": []
+      },
+      {
+        "id": "r08",
+        "error": true,
+        "notes": []
+      },
+      {
+        "id": "r10",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'website'"
+        ]
+      },
+      {
+        "id": "r11",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'logo'"
+        ]
+      },
+      {
+        "id": "r12",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'dashboard'"
+        ]
+      },
+      {
+        "id": "r14",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'poster'"
+        ]
+      },
+      {
+        "id": "r15",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'banner'"
+        ]
+      },
+      {
+        "id": "r16",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'3-page'",
+          "missed confirmed INCLUDE:'website'",
+          "missed confirmed INCLUDE:'30 Jun'"
+        ]
+      },
+      {
+        "id": "r17",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'brand identity'"
+        ]
+      },
+      {
+        "id": "r18",
+        "error": true,
+        "notes": []
+      },
+      {
+        "id": "r19",
+        "error": true,
+        "notes": []
+      },
+      {
+        "id": "r20",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'logo'"
+        ]
+      },
+      {
+        "id": "r21",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'blog post'"
+        ]
+      },
+      {
+        "id": "r22",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'landing page'"
+        ]
+      },
+      {
+        "id": "r23",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'website'"
+        ]
+      },
+      {
+        "id": "r24",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'logo'"
+        ]
+      },
+      {
+        "id": "r25",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'website'",
+          "missed confirmed INCLUDE:'$2,500'",
+          "missed confirmed INCLUDE:'2026-08-01'"
+        ]
+      },
+      {
+        "id": "r26",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'app'",
+          "missed confirmed INCLUDE:'\u20b950,000'"
+        ]
+      },
+      {
+        "id": "r27",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'article'",
+          "missed confirmed INCLUDE:'copywriting'",
+          "missed confirmed INCLUDE:'12 Aug'",
+          "missed confirmed EXCLUDE:'jargon'"
+        ]
+      },
+      {
+        "id": "r28",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'4-page'",
+          "missed confirmed INCLUDE:'website'",
+          "missed confirmed INCLUDE:'dashboard'",
+          "missed confirmed INCLUDE:'logo'",
+          "missed confirmed INCLUDE:'10 Sep'"
+        ]
+      },
+      {
+        "id": "r29",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'flyer'",
+          "missed confirmed INCLUDE:'15 Jul'"
+        ]
+      },
+      {
+        "id": "r30",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'website'"
+        ]
+      },
+      {
+        "id": "r31",
+        "error": true,
+        "notes": [
+          "missed confirmed EXCLUDE:'forum'",
+          "missed confirmed INCLUDE:'website'",
+          "missed confirmed INCLUDE:'2026-09-15'"
+        ]
+      },
+      {
+        "id": "r32",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'landing page'",
+          "missed confirmed EXCLUDE:'user logins'"
+        ]
+      },
+      {
+        "id": "r33",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'poster'",
+          "missed confirmed EXCLUDE:'prices'"
+        ]
+      },
+      {
+        "id": "r34",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'1 Oct'"
+        ]
+      },
+      {
+        "id": "r35",
+        "error": true,
+        "notes": []
+      },
+      {
+        "id": "r36",
+        "error": true,
+        "notes": []
+      },
+      {
+        "id": "r37",
+        "error": true,
+        "notes": []
+      },
+      {
+        "id": "r38",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'web page'",
+          "missed confirmed INCLUDE:'5 Nov'"
+        ]
+      },
+      {
+        "id": "r39",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'app'"
+        ]
+      },
+      {
+        "id": "r40",
+        "error": true,
+        "notes": [
+          "missed confirmed INCLUDE:'banner'"
+        ]
+      }
+    ]
+  }
+}

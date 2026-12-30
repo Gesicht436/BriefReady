@@ -10,6 +10,7 @@ interface ConfirmDialogProps {
   requireTypeText?: string;
   onConfirm: () => Promise<void> | void;
   onClose: () => void;
+  returnFocusRef?: React.RefObject<HTMLElement | null>;
 }
 
 export function ConfirmDialog({
@@ -21,6 +22,7 @@ export function ConfirmDialog({
   requireTypeText,
   onConfirm,
   onClose,
+  returnFocusRef,
 }: ConfirmDialogProps) {
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -51,7 +53,15 @@ export function ConfirmDialog({
     >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[#1c1917]/40 backdrop-blur-[2px]" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,440px)] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line bg-card p-6 shadow-xl">
+        <Dialog.Content
+          onCloseAutoFocus={(e) => {
+            if (returnFocusRef?.current) {
+              e.preventDefault();
+              returnFocusRef.current.focus();
+            }
+          }}
+          className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,440px)] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line bg-card p-6 shadow-xl"
+        >
           <Dialog.Title className="font-display text-xl font-semibold text-ink">
             {title}
           </Dialog.Title>
@@ -70,6 +80,7 @@ export function ConfirmDialog({
               </label>
               <input
                 id="confirm-type-input"
+                name="confirm-type-input"
                 type="text"
                 value={typed}
                 onChange={(e) => setTyped(e.target.value)}

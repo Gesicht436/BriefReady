@@ -68,15 +68,19 @@ export function ChecklistPanel({
 
       {!readOnly && onAdd && (
         <form onSubmit={handleAdd} className="flex gap-2">
+          <label htmlFor="new-checklist-item" className="sr-only">
+            Add a checklist item
+          </label>
           <input
             id="new-checklist-item"
             name="new-checklist-item"
+            aria-label="Add a checklist item"
             type="text"
             value={newLabel}
             onChange={(e) => setNewLabel(e.target.value)}
             maxLength={500}
             placeholder="Add a checklist item..."
-            className="flex-1 rounded-lg border border-line-strong bg-card px-3 py-2 text-sm text-ink focus:border-indigo"
+            className="flex-1 rounded-lg border border-line-strong bg-card px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-indigo"
           />
           <button
             type="submit"
@@ -137,8 +141,9 @@ export function ChecklistPanel({
                     <Checkbox.Root
                       checked={item.ticked}
                       disabled={readOnly || !onUpdate}
+                      aria-label={`Mark "${item.label}" ${item.ticked ? 'incomplete' : 'done'}`}
                       onCheckedChange={(v) => void onUpdate?.(item, { ticked: v === true })}
-                      className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border border-line-strong bg-canvas data-[state=checked]:border-emerald data-[state=checked]:bg-emerald"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-line-strong bg-canvas data-[state=checked]:border-emerald data-[state=checked]:bg-emerald"
                     >
                       <Checkbox.Indicator>
                         <Check className="h-3.5 w-3.5 text-canvas" />

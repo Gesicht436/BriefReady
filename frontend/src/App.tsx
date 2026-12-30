@@ -116,7 +116,11 @@ export default function App() {
       </header>
 
       {/* Prototype / AI privacy notice */}
-      <div className="border-b border-line bg-surface/75">
+      <div
+        role="region"
+        aria-label="Prototype notice"
+        className="border-b border-line bg-surface/75"
+      >
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-5 py-2 text-xs text-ink-secondary">
           <p className="m-0">
             <strong>Notice:</strong> Prototype mode ({config?.ai_mode ?? 'loading'} ·{' '}

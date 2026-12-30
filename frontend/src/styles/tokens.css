@@ -7,9 +7,9 @@
   --color-surface: #f3efe6;
   --color-subtle: #ebe5da;
 
-  /* Hairline borders */
+  /* Hairline & UI-boundary borders (WCAG 1.4.11 >= 3:1 on canvas/card for strong borders) */
   --color-line: #e2dbd0;
-  --color-line-strong: #c7beb1;
+  --color-line-strong: #8c8276;
 
   /* Warm editorial inks (all WCAG 2.1 AA verified) */
   --color-ink: #1c1917;

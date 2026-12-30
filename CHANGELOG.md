@@ -2,7 +2,20 @@
 
 All notable changes to BriefReady are recorded here by build stage.
 
-## Stage 4 — Scope Lock, Final PDF & Approvals
+## Stage 6 — Evaluation Harness, Accessibility Audit & Documentation
+- Added frozen synthetic evaluation set (`eval/dataset.json` v`1.0.0-frozen`: 40 client requests + 15 follow-ups) and benchmark runner (`eval/run_eval.py`) comparing `rules_only`, `briefready_live` (OpenRouter + 14-row gate), and `plain_prompt_baseline` (same model, no gate).
+- Recorded real evaluation results in `eval/results.json` and `TEST_REPORT.md`: `rules_only` achieved **86.2% recall (50/58), 0 wrong Confirmed, p95 3.64 ms**; follow-up matcher achieved **100.0% (15/15)**; under free-tier OpenRouter timeouts/429s, `briefready_live` fell back cleanly on 40/40 requests (maintaining 86.2% recall, 0 wrong Confirmed) while `plain_prompt_baseline` errored/timed out on 37/40 requests (10.3% recall).
+- Ran live Chrome WCAG 2.1 AA keyboard & accessibility audit and fixed all 5 P1 + P2 issues: Checklist checkbox/input labels, inline Question Edit labels, placeholder contrast (3.15:1 → 6.05:1), `--color-line-strong` UI border contrast (`#c7beb1` → `#8c8276`), notice landmark region, `aria-pressed` on highlights, dialog Escape focus restoration, `sr-only` mini-checklist text, disambiguated `Approve question N` labels, `name` attributes, and ≥26–28px tap targets.
+- Updated `README.md` and `TEST_REPORT.md` with setup instructions, real evaluation metrics, security/failure testing summary, and accessibility audit results.
+
+## Stage 5 — Change Receipts (tagged `stage-5`)
+- Added pure domain change matcher (`backend/src/briefready/domain/matcher.py`) classifying follow-up claims in order: `REPEAT`, `CHANGED`, `REMOVES`, `NEW`, `REVIEW` (with stopword-filtered shared-word pre-selection).
+- Added `services/stage5.py` and `PATCH /api/changes/{id}` for atomic change decisions: linking `superseded_by`, creating a new immutable `scope_versions` snapshot on every `ACCEPTED` change (including `REPEAT`), revoking older unused approval links, and logging content-free `change_decided` telemetry.
+- Updated `ingest_pasted_reply` so both `REPLY` and `FOLLOWUP` persist their true `kind`, diff against the latest locked scope version, and delegate unapproved question drafting for `UNCLEAR` follow-up claims to `LLMAdapter.draft_questions()` outside DB transactions.
+- Fixed `rules_fallback.py` to skip deliverable keywords inside excluded spans, and synced live Brief (`load_full_project`) to exclude `PENDING`/`REJECTED` follow-up items and `superseded` old items.
+- Built `HistoryPanel.tsx` and lazy-loaded print-white A4 `ChangeReceiptPdf.tsx`; verified end-to-end in live Chrome QA and fixed P1/P2 polish findings (`b868ed7`).
+
+## Stage 4 — Scope Lock, Final PDF & Approvals (tagged `stage-4`)
 - Added `services/stage4.py` and Stage 4 API endpoints: atomic immutable scope version locking (`POST /api/projects/{id}/scope-versions`, revoking older unused `APPROVE_SCOPE` links), 30-day approval links (`POST /api/scope-versions/{id}/approval-links`), manual pasted-reply approval recording (`POST /api/scope-versions/{id}/approvals`), unified link-purpose check (`GET /api/client/link`), and offline-safe approval submission (`GET`/`POST /api/client/approval` with `Idempotency-Key`, required comment when requesting changes, `409`/`410`).
 - Extended `load_full_project` with `scope_versions`, nested `approvals`, open approval link metadata, and accurate project states (`approved` / `locked` / `new_answers` / `waiting` / `draft`).
 - Added strict live Postgres integration tests (`backend/tests/test_stage4_flow.py`): immutability after edits, auto-revocation of prior unused approval links on newer version lock, cross-workspace `404`, offline approval `Idempotency-Key` replay/`409`/`410`, required comment validation, and `PASTED_REPLY` approval recording.

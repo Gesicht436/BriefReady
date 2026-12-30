@@ -135,7 +135,7 @@ export function NewProjectPage({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-indigo hover:underline"
+          className="inline-flex min-h-[28px] cursor-pointer items-center gap-1.5 py-1 text-xs font-medium text-indigo hover:underline"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           Back to dashboard
@@ -236,12 +236,13 @@ export function NewProjectPage({
               </label>
               <input
                 id="project-title"
+                name="project-title"
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 maxLength={200}
                 placeholder="e.g., Bakery website refresh"
-                className="w-full rounded-lg border border-line-strong bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/70 focus:border-indigo"
+                className="w-full rounded-lg border border-line-strong bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-indigo"
               />
             </div>
 
@@ -260,11 +261,12 @@ export function NewProjectPage({
               </div>
               <textarea
                 id="client-text"
+                name="client-text"
                 value={messageText}
                 onChange={(e) => setMessageText(e.target.value)}
                 rows={11}
                 placeholder="Paste the client's message here, or load a sample email..."
-                className="w-full resize-y rounded-lg border border-line-strong bg-canvas p-3.5 text-[14px] leading-relaxed text-ink placeholder:text-ink-muted/70 focus:border-indigo"
+                className="w-full resize-y rounded-lg border border-line-strong bg-canvas p-3.5 text-[14px] leading-relaxed text-ink placeholder:text-ink-muted focus:border-indigo"
               />
             </div>
 

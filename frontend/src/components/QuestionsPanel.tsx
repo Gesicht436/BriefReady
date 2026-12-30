@@ -344,10 +344,11 @@ export function QuestionsPanel({
                       <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-ink">
                         <Checkbox.Root
                           checked={q.approved}
+                          aria-label={`Approve question ${idx + 1}`}
                           onCheckedChange={(v) =>
                             void onUpdateQuestion(q, { approved: v === true })
                           }
-                          className="flex h-4 w-4 items-center justify-center rounded border border-line-strong bg-canvas data-[state=checked]:border-emerald data-[state=checked]:bg-emerald"
+                          className="flex h-5 w-5 items-center justify-center rounded border border-line-strong bg-canvas data-[state=checked]:border-emerald data-[state=checked]:bg-emerald"
                         >
                           <Checkbox.Indicator>
                             <Check className="h-3 w-3 text-canvas" />
@@ -375,7 +376,7 @@ export function QuestionsPanel({
                       type="button"
                       aria-label={`Remove question ${idx + 1}`}
                       onClick={() => void onDeleteQuestion(q)}
-                      className="cursor-pointer rounded p-1 text-terracotta-text hover:bg-terracotta-soft"
+                      className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-terracotta-text hover:bg-terracotta-soft"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -386,6 +387,9 @@ export function QuestionsPanel({
               {editingId === q.id ? (
                 <div className="space-y-2 rounded-lg bg-surface p-3">
                   <input
+                    id={`edit-q-body-${q.id}`}
+                    name={`edit-q-body-${q.id}`}
+                    aria-label={`Question ${idx + 1} prompt`}
                     type="text"
                     value={editBody}
                     onChange={(e) => setEditBody(e.target.value)}
@@ -394,6 +398,9 @@ export function QuestionsPanel({
                   {editOpts.map((lbl, oi) => (
                     <div key={oi} className="flex gap-1.5">
                       <input
+                        id={`edit-q-${q.id}-opt-${oi + 1}`}
+                        name={`edit-q-${q.id}-opt-${oi + 1}`}
+                        aria-label={`Question ${idx + 1} option ${oi + 1}`}
                         type="text"
                         value={lbl}
                         onChange={(e) =>

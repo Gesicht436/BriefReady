@@ -566,9 +566,10 @@ export function BriefEditorPanel({
           <ul className="space-y-1 rounded-xl border border-line bg-card p-3.5 text-sm text-ink">
             {activeChecklist.map((c) => (
               <li key={c.id} className="flex items-center gap-2">
-                <span className={c.ticked ? 'text-emerald-text' : 'text-ink-muted'}>
+                <span aria-hidden="true" className={c.ticked ? 'text-emerald-text' : 'text-ink-muted'}>
                   {c.ticked ? '☑' : '☐'}
                 </span>
+                <span className="sr-only">{c.ticked ? 'Done:' : 'Not done:'}</span>
                 <span className={c.ticked ? 'line-through text-ink-muted' : ''}>{c.label}</span>
               </li>
             ))}

@@ -133,6 +133,7 @@ export function HighlightedSource({
                           seg.item.id === selectedItemId,
                         )}`}
                         aria-label={itemAriaLabel(seg.item, seg.text)}
+                        aria-pressed={seg.item.id === selectedItemId}
                       >
                         {seg.text}
                       </button>
@@ -148,7 +149,7 @@ export function HighlightedSource({
                       <button
                         type="button"
                         onClick={() => onAddFromClause(clauseRawText)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded bg-surface px-1.5 py-0.5 font-mono text-[10px] text-indigo hover:bg-indigo-soft"
+                        className="inline-flex min-h-[26px] cursor-pointer items-center gap-1 rounded bg-surface px-2 py-1 font-mono text-[10px] text-indigo hover:bg-indigo-soft"
                       >
                         <Plus className="h-3 w-3" aria-hidden="true" />
                         Add manually
@@ -158,7 +159,7 @@ export function HighlightedSource({
                       <button
                         type="button"
                         onClick={() => onToggleClauseExcluded(clause.id, !isExcluded)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded bg-surface px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary hover:bg-subtle"
+                        className="inline-flex min-h-[26px] cursor-pointer items-center gap-1 rounded bg-surface px-2 py-1 font-mono text-[10px] text-ink-secondary hover:bg-subtle"
                       >
                         {isExcluded ? (
                           <>
