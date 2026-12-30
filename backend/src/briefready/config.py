@@ -25,6 +25,7 @@ class Settings(BaseSettings):
 
     ip_hash_secret: str = ""
     purge_cron_secret: str = ""
+    cron_secret: str = ""
 
     cookie_secure: bool = False
     session_ttl_days: int = 30

@@ -1,0 +1,29 @@
+# Secrets & local environment
+.env
+.env.*
+!.env.example
+.git
+.github
+.vercel
+
+# Python caches & virtualenv
+.venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+backend/tests
+backend/db-init
+
+# Node modules & local build output
+frontend/node_modules
+frontend/dist
+
+# Dev / QA / eval artifacts
+.qa-screenshots
+eval
+*.md
+!README.md
+docker-compose.yml
+vercel.json

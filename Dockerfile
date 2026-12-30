@@ -18,12 +18,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8000 \
     FRONTEND_DIST_DIR=/app/frontend/dist
 
-COPY --from=ghcr.io/astral-sh/uv:0.7 /uv /bin/uv
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
 WORKDIR /app
 
-COPY pyproject.toml uv.lock* ./
+COPY pyproject.toml uv.lock README.md ./
 COPY backend/ ./backend/
-RUN uv sync --no-dev --frozen || uv sync --no-dev
+RUN uv sync --no-dev --frozen
 
 COPY alembic.ini ./
 COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist

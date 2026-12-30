@@ -976,7 +976,12 @@ def trigger_purge(request: Request) -> PurgeResponse:
     auth_header = request.headers.get("authorization", "")
     if not provided and auth_header.startswith("Bearer "):
         provided = auth_header.removeprefix("Bearer ").strip()
-    if not provided or not constant_time_equals(provided, settings.purge_cron_secret):
+    valid_secrets = [sec for sec in (settings.purge_cron_secret, settings.cron_secret) if sec]
+    if (
+        not valid_secrets
+        or not provided
+        or not any(constant_time_equals(provided, sec) for sec in valid_secrets)
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"code": "forbidden", "message": "Invalid purge credentials."},

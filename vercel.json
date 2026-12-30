@@ -13,11 +13,11 @@
       "destination": { "service": "app" }
     }
   ],
-  "schedules": [
-    {
+  "schedules": {
+    "daily-purge": {
       "schedule": "0 3 * * *",
       "path": "/api/internal/purge",
-      "method": "POST"
+      "requestMethod": "POST"
     }
-  ]
+  }
 }
