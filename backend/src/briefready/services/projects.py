@@ -187,7 +187,13 @@ def load_full_project(
                 text(
                     """
                     SELECT i.id, i.clause_no, i.slot, i.polarity, i.start_cp, i.end_cp,
-                           i.status, i.reason, i.source, m.body AS msg_body
+                           i.status, i.reason, i.source, i.superseded_by, m.body AS msg_body,
+                           (
+                               SELECT c.decision FROM changes c
+                               WHERE c.item_id = i.id
+                               ORDER BY c.created_at DESC
+                               LIMIT 1
+                           ) AS change_decision
                     FROM items i
                     JOIN analyses a ON a.id = i.analysis_id
                     JOIN messages m ON m.id = a.message_id
@@ -267,6 +273,12 @@ def load_full_project(
     formatted_items: list[dict[str, Any]] = []
     covered_slots: list[str] = []
     for r in items_rows:
+        # Exclude PENDING / REJECTED follow-up change items and superseded items from live Brief
+        change_dec = r["change_decision"]
+        if change_dec in {"PENDING", "REJECTED"}:
+            continue
+        if r["superseded_by"] is not None:
+            continue
         iid = str(r["id"])
         clause_id = int(r["clause_no"])
         effective_slot = moved_slots.get(iid, str(r["slot"]))

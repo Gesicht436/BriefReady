@@ -161,13 +161,16 @@ def test_stage5_pre_lock_reply_produces_no_changes_and_post_lock_diffs(
             == 410
         )
 
-        # Verify v2 snapshot has 8-page (and v1 still has 5-page!)
+        # Verify v2 snapshot has 8-page, v1 keeps 5-page, and live Brief hides superseded 5-page
         det = client.get(f"/api/projects/{pid}").json()
         sv1 = next(sv for sv in det["scope_versions"] if sv["sequence"] == 1)
         sv2 = next(sv for sv in det["scope_versions"] if sv["sequence"] == 2)
         assert any(i["quote"] == "5-page" for i in sv1["content"]["confirmed_inclusions"])
         assert any(i["quote"] == "8-page" for i in sv2["content"]["confirmed_inclusions"])
         assert not any(i["quote"] == "5-page" for i in sv2["content"]["confirmed_inclusions"])
+        live_quotes = {i["quote"].lower() for i in det["analysis"]["items"]}
+        assert "8-page" in live_quotes
+        assert "5-page" not in live_quotes
 
         # 6. Accept REPEAT -> ALSO creates new scope version v3 (user choice A2)
         chg_rep = outcomes_by_quote["website"]

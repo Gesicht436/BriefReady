@@ -136,15 +136,24 @@ function PendingChangeCard({
       <div className="grid gap-2.5 sm:grid-cols-2">
         <div className="rounded-lg border border-line bg-surface/70 p-3">
           <p className="m-0 font-mono text-[10px] uppercase tracking-[0.05em] text-ink-muted">
-            Locked quote (v{change.base_version_sequence})
+            {isReview && change.old_quote
+              ? `Closest match in v${change.base_version_sequence}`
+              : `Locked quote (v${change.base_version_sequence})`}
           </p>
           <p className="mt-1 mb-0 text-sm text-ink-secondary">
             {change.old_quote ? `“${change.old_quote}”` : 'None in this slot'}
           </p>
+          {isReview && change.old_quote && (
+            <p className="mt-1 mb-0 text-[11px] text-ink-muted">
+              Confirm or choose a different locked item below.
+            </p>
+          )}
         </div>
         <div className="rounded-lg border border-indigo/25 bg-indigo-soft/35 p-3">
           <p className="m-0 font-mono text-[10px] uppercase tracking-[0.05em] text-indigo">
-            New quote ({change.polarity === 'EXCLUDE' ? 'Exclusion' : 'Inclusion'})
+            {change.status === 'UNCLEAR'
+              ? 'New quote (Unclear — needs confirmation)'
+              : `New quote (${change.polarity === 'EXCLUDE' ? 'Exclusion' : 'Inclusion'})`}
           </p>
           <p className="mt-1 mb-0 text-sm font-medium text-navy">“{change.new_quote}”</p>
         </div>
@@ -159,9 +168,10 @@ function PendingChangeCard({
             </label>
             <select
               id={`outcome-${change.id}`}
+              name={`outcome-${change.id}`}
               value={selectedOutcome}
               onChange={(e) => setSelectedOutcome(e.target.value as ConcreteOutcome | '')}
-              className="w-full rounded-md border border-line-strong bg-card px-2.5 py-1.5 text-xs text-ink"
+              className="min-h-[44px] w-full rounded-md border border-line-strong bg-card px-2.5 py-1.5 text-xs text-ink sm:min-h-0"
             >
               <option value="">Choose outcome…</option>
               <option value="CHANGED">CHANGED (replaces locked item)</option>
@@ -170,25 +180,25 @@ function PendingChangeCard({
               <option value="REPEAT">REPEAT (matches locked item)</option>
             </select>
           </div>
-          {needsLocked && (
-            <div className="space-y-1">
-              <label htmlFor={`locked-${change.id}`} className="text-xs font-medium text-ink">
-                Locked item to match
-              </label>
-              <select
-                id={`locked-${change.id}`}
-                value={selectedLockedId}
-                onChange={(e) => setSelectedLockedId(e.target.value)}
-                className="w-full rounded-md border border-line-strong bg-card px-2.5 py-1.5 text-xs text-ink"
-              >
-                {change.locked_candidates.map((cand) => (
-                  <option key={cand.id} value={cand.id}>
-                    [{SLOT_LABELS[cand.slot] ?? cand.slot}] “{cand.quote}”
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+          <div className="space-y-1">
+            <label htmlFor={`locked-${change.id}`} className="text-xs font-medium text-ink">
+              Locked item to match
+            </label>
+            <select
+              id={`locked-${change.id}`}
+              name={`locked-${change.id}`}
+              disabled={selectedOutcome === 'NEW'}
+              value={selectedLockedId}
+              onChange={(e) => setSelectedLockedId(e.target.value)}
+              className="min-h-[44px] w-full rounded-md border border-line-strong bg-card px-2.5 py-1.5 text-xs text-ink disabled:opacity-50 sm:min-h-0"
+            >
+              {change.locked_candidates.map((cand) => (
+                <option key={cand.id} value={cand.id}>
+                  [{SLOT_LABELS[cand.slot] ?? cand.slot}] “{cand.quote}”
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       )}
 
@@ -198,7 +208,7 @@ function PendingChangeCard({
             type="button"
             disabled={busy}
             onClick={() => void submitDecision('REJECTED')}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-line-strong bg-card px-3 py-1.5 text-xs font-medium text-terracotta-text hover:bg-terracotta-soft disabled:opacity-45"
+            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-lg border border-line-strong bg-card px-3 py-1.5 text-xs font-medium text-terracotta-text hover:bg-terracotta-soft disabled:opacity-45 sm:min-h-0"
           >
             <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
             Reject
@@ -207,7 +217,7 @@ function PendingChangeCard({
             type="button"
             disabled={busy || (isReview && !canAccept)}
             onClick={() => void submitDecision('ACCEPTED')}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-emerald px-3 py-1.5 text-xs font-medium text-canvas hover:bg-emerald-text disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-lg bg-emerald px-3 py-1.5 text-xs font-medium text-canvas hover:bg-emerald-text disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-0"
           >
             {busy ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -275,10 +285,11 @@ export function HistoryPanel({
             </h2>
             <select
               id="followup-kind"
+              name="followup-kind"
               aria-label="Message type"
               value={kind}
               onChange={(e) => setKind(e.target.value as 'FOLLOWUP' | 'REPLY')}
-              className="rounded-md border border-line-strong bg-surface px-2.5 py-1 text-xs font-medium text-ink"
+              className="min-h-[44px] rounded-md border border-line-strong bg-surface px-2.5 py-1 text-xs font-medium text-ink sm:min-h-0"
             >
               <option value="FOLLOWUP">Follow-up message</option>
               <option value="REPLY">Client reply</option>
@@ -303,9 +314,13 @@ export function HistoryPanel({
             }}
             className="space-y-2.5"
           >
+            <label htmlFor="followup-message-text" className="sr-only">
+              Follow-up or client reply message
+            </label>
             <textarea
               id="followup-message-text"
               name="followup-message-text"
+              aria-label="Follow-up or client reply message"
               rows={4}
               maxLength={10000}
               value={msgText}
@@ -317,7 +332,7 @@ export function HistoryPanel({
               <button
                 type="submit"
                 disabled={!msgText.trim() || sending}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-navy px-4 py-2 text-xs font-medium text-canvas hover:bg-indigo disabled:opacity-50"
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-navy px-4 py-2 text-xs font-medium text-canvas hover:bg-indigo disabled:opacity-50 sm:min-h-0"
               >
                 {sending && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
                 {sending ? 'Analysing & comparing…' : 'Analyse for changes'}
@@ -332,13 +347,13 @@ export function HistoryPanel({
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-4 py-3">
           <p className="m-0 text-xs text-ink-secondary">
             <strong>{pending.length} pending</strong> · {decided.length} decided change receipt
-            {project.changes.length === 1 ? '' : 's'}
+            {decided.length === 1 ? '' : 's'}
           </p>
           <button
             type="button"
             disabled={pdfBusy}
             onClick={() => void handleDownloadPdf()}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line-strong bg-card px-3 py-1.5 text-xs font-medium text-ink hover:bg-subtle disabled:opacity-50"
+            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-line-strong bg-card px-3 py-1.5 text-xs font-medium text-ink hover:bg-subtle disabled:opacity-50 sm:min-h-0"
           >
             {pdfBusy ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -428,7 +443,16 @@ export function HistoryPanel({
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 text-sm text-ink">
                     {ch.old_quote && (
                       <>
-                        <span className="text-ink-muted line-through">“{ch.old_quote}”</span>
+                        <span
+                          className={
+                            ch.decision === 'ACCEPTED' &&
+                            (ch.outcome === 'CHANGED' || ch.outcome === 'REMOVES')
+                              ? 'text-ink-muted line-through'
+                              : 'text-ink-secondary'
+                          }
+                        >
+                          “{ch.old_quote}”
+                        </span>
                         <ArrowRight className="h-3 w-3 text-ink-muted" aria-hidden="true" />
                       </>
                     )}
