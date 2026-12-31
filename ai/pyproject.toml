@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "briefready-ai"
+version = "0.0.1"
+requires-python = ">=3.11"
+dependencies = ["pydantic>=2"]
+
+[tool.setuptools]
+packages = ["briefready_ai"]
+
+[tool.setuptools.package-data]
+briefready_ai = ["prompts/*.txt"]
