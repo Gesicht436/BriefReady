@@ -1,0 +1,9 @@
+[
+  "tests/test_cards.py::test_suggest_cards_ignores_specific_points",
+  "tests/test_cards.py::test_suggest_cards_returns_two_to_four_explicit_choices_for_vague_points",
+  "tests/test_extractor.py::test_extract_parses_candidates_and_drops_inexact_quote",
+  "tests/test_extractor.py::test_extract_retries_invalid_json_once",
+  "tests/test_extractor.py::test_extract_uses_rules_after_second_invalid_response",
+  "tests/test_extractor.py::test_extract_uses_rules_without_api_key",
+  "tests/test_schema.py::test_quote_is_optional"
+]
