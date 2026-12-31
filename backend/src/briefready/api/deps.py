@@ -97,6 +97,8 @@ def enforce_rate_limit(
 
 
 async def verify_captcha(request: Request, settings: Settings) -> None:
+    if not settings.turnstile_enabled:
+        return
     token = request.headers.get("x-captcha-token")
     verifier = TurnstileVerifier(
         secret_key=settings.turnstile_secret_key,

@@ -199,6 +199,7 @@ def public_config() -> ConfigResponse:
     return ConfigResponse(
         ai_mode=s.ai_mode,
         model_id=_active_model_label(),
+        turnstile_enabled=s.turnstile_enabled,
         turnstile_site_key=s.turnstile_site_key,
     )
 

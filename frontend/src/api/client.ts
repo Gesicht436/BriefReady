@@ -168,6 +168,7 @@ export interface Analysis {
 export interface PublicConfig {
   ai_mode: string;
   model_id: string;
+  turnstile_enabled: boolean;
   turnstile_site_key: string;
   max_input_chars: number;
 }

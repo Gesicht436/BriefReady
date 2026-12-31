@@ -58,6 +58,7 @@ export function RestorePage({ config, onRestored, onGoHome }: RestorePageProps) 
       <div className="rounded-2xl border border-line bg-card p-7 text-center shadow-[var(--shadow-paper)]">
         {config && (
           <TurnstileWidget
+            enabled={config.turnstile_enabled}
             siteKey={config.turnstile_site_key}
             onToken={handleCaptchaToken}
             resetSignal={0}

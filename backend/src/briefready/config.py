@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import logging
 from functools import lru_cache
 from typing import Literal, Self
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 TURNSTILE_TEST_SITE_KEY = "1x00000000000000000000AA"
@@ -57,11 +58,23 @@ class Settings(BaseSettings):
     daily_global_model_call_cap: int = 200
     llm_total_timeout_seconds: float = 15.0
 
+    turnstile_enabled: bool = True
     turnstile_site_key: str = "1x00000000000000000000AA"
     turnstile_secret_key: str = ""
     turnstile_verify_url: str = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 
     frontend_dist_dir: str = "frontend/dist"
+
+    @field_validator("database_url", "database_migration_url", "database_purge_url", mode="before")
+    @classmethod
+    def normalize_postgres_scheme(cls, v: object) -> object:
+        if not isinstance(v, str):
+            return v
+        if v.startswith("postgres://"):
+            return "postgresql+psycopg://" + v.removeprefix("postgres://")
+        if v.startswith("postgresql://"):
+            return "postgresql+psycopg://" + v.removeprefix("postgresql://")
+        return v
 
     @model_validator(mode="after")
     def validate_production_security(self) -> Self:
@@ -78,10 +91,16 @@ class Settings(BaseSettings):
             errors.append("IP_HASH_SECRET must be at least 32 characters in production.")
         if max(len(self.purge_cron_secret), len(self.cron_secret)) < 32:
             errors.append("PURGE_CRON_SECRET or CRON_SECRET must be >= 32 characters in prod.")
-        if not self.turnstile_secret_key or self.turnstile_secret_key in TURNSTILE_TEST_SECRETS:
-            errors.append("TURNSTILE_SECRET_KEY must be a real key in production.")
-        if not self.turnstile_site_key or self.turnstile_site_key == TURNSTILE_TEST_SITE_KEY:
-            errors.append("TURNSTILE_SITE_KEY must be a real key in production.")
+        if self.turnstile_enabled:
+            if not self.turnstile_secret_key or self.turnstile_secret_key in TURNSTILE_TEST_SECRETS:
+                errors.append("TURNSTILE_SECRET_KEY must be a real key in production.")
+            if not self.turnstile_site_key or self.turnstile_site_key == TURNSTILE_TEST_SITE_KEY:
+                errors.append("TURNSTILE_SITE_KEY must be a real key in production.")
+        else:
+            logging.getLogger("briefready.config").warning(
+                "turnstile_disabled_in_production: "
+                "enable TURNSTILE_ENABLED=true once domain is ready"
+            )
         if (
             self.ai_mode == "live"
             and self.paid_llm_base_url

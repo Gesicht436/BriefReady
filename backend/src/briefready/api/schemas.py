@@ -524,6 +524,7 @@ class HealthResponse(StrictModel):
 class ConfigResponse(StrictModel):
     ai_mode: str
     model_id: str
+    turnstile_enabled: bool = True
     turnstile_site_key: str
     max_input_chars: int = 10_000
 

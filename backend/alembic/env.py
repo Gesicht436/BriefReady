@@ -13,6 +13,10 @@ if config.config_file_name is not None:
 
 migration_url = os.environ.get("DATABASE_MIGRATION_URL")
 if migration_url:
+    if migration_url.startswith("postgres://"):
+        migration_url = "postgresql+psycopg://" + migration_url.removeprefix("postgres://")
+    elif migration_url.startswith("postgresql://"):
+        migration_url = "postgresql+psycopg://" + migration_url.removeprefix("postgresql://")
     config.set_main_option("sqlalchemy.url", migration_url)
 
 target_metadata = None

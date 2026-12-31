@@ -20,6 +20,7 @@ declare global {
 }
 
 interface TurnstileWidgetProps {
+  enabled?: boolean;
   siteKey: string;
   onToken: (token: string) => void;
   resetSignal: number;
@@ -27,11 +28,20 @@ interface TurnstileWidgetProps {
 
 const TEST_SITE_KEY = '1x00000000000000000000AA';
 
-export function TurnstileWidget({ siteKey, onToken, resetSignal }: TurnstileWidgetProps) {
+export function TurnstileWidget({
+  enabled = true,
+  siteKey,
+  onToken,
+  resetSignal,
+}: TurnstileWidgetProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
 
   useEffect(() => {
+    if (!enabled) {
+      onToken('turnstile-disabled');
+      return;
+    }
     // Official always-pass test key works seamlessly offline during local dev
     if (siteKey === TEST_SITE_KEY) {
       onToken('test-pass-token');
@@ -78,7 +88,7 @@ export function TurnstileWidget({ siteKey, onToken, resetSignal }: TurnstileWidg
         widgetIdRef.current = null;
       }
     };
-  }, [siteKey, onToken, resetSignal]);
+  }, [enabled, siteKey, onToken, resetSignal]);
 
   return <div ref={containerRef} className="sr-only" aria-hidden="true" />;
 }

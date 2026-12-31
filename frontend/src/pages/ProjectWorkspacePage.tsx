@@ -512,6 +512,7 @@ export function ProjectWorkspacePage({
           <Tabs.Content value="questions" className="outline-none">
             {config && !readOnly && (
               <TurnstileWidget
+                enabled={config.turnstile_enabled}
                 siteKey={config.turnstile_site_key}
                 onToken={handleCaptcha}
                 resetSignal={captchaReset}
@@ -546,6 +547,7 @@ export function ProjectWorkspacePage({
           <Tabs.Content value="history" className="outline-none">
             {config && !readOnly && (
               <TurnstileWidget
+                enabled={config.turnstile_enabled}
                 siteKey={config.turnstile_site_key}
                 onToken={handleCaptcha}
                 resetSignal={captchaReset}

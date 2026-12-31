@@ -675,3 +675,49 @@ def test_workspace_get_csrf_stable_and_nul_stripped_on_questions_and_link_expiry
             headers={"X-CSRF-Token": csrf_initial},
             json={"confirm": True},
         )
+
+
+def test_turnstile_disabled_toggle_and_neon_url_normalization(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    s = Settings(
+        app_env="production",
+        cookie_secure=True,
+        app_origin="https://briefready.vercel.app",
+        ip_hash_secret="a" * 32,
+        cron_secret="b" * 32,
+        turnstile_enabled=False,
+        turnstile_site_key="",
+        turnstile_secret_key="",
+        database_url="postgres://u:p@ep-cool.neon.tech/neondb?sslmode=require",
+        database_migration_url="postgresql://u:p@ep-cool.neon.tech/neondb?sslmode=require",
+        database_purge_url="postgresql://purge:p@ep-cool.neon.tech/neondb?sslmode=require",
+    )
+    assert s.database_url.startswith("postgresql+psycopg://")
+    assert s.database_migration_url.startswith("postgresql+psycopg://")
+    assert s.database_purge_url.startswith("postgresql+psycopg://")
+
+    client = _make_client(
+        monkeypatch,
+        APP_ENV="production",
+        COOKIE_SECURE="true",
+        APP_ORIGIN="https://briefready.vercel.app",
+        IP_HASH_SECRET="a" * 32,
+        CRON_SECRET="b" * 32,
+        TURNSTILE_ENABLED="false",
+        TURNSTILE_SITE_KEY="",
+        TURNSTILE_SECRET_KEY="",
+    )
+    cfg = client.get("/api/config")
+    assert cfg.status_code == 200
+    assert cfg.json()["turnstile_enabled"] is False
+    # Works without X-Captcha-Token when TURNSTILE_ENABLED=false
+    ws = client.post("/api/workspace", headers={"origin": "https://briefready.vercel.app"})
+    assert ws.status_code == 200, ws.text
+    csrf = ws.json()["csrf_token"]
+    client.request(
+        "DELETE",
+        "/api/workspace",
+        headers={"origin": "https://briefready.vercel.app", "X-CSRF-Token": csrf},
+        json={"confirm": True},
+    )

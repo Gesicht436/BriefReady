@@ -125,8 +125,10 @@ export default function App() {
           <p className="m-0">
             <strong>Notice:</strong> Prototype mode ({config?.ai_mode ?? 'loading'} ·{' '}
             <span className="font-mono text-[11px]">{config?.model_id ?? '...'}</span>). Use
-            synthetic text only. Workspaces auto-delete after 30 idle days. Protected by Cloudflare
-            Turnstile.
+            synthetic text only. Workspaces auto-delete after 30 idle days.
+            {config?.turnstile_enabled === false
+              ? ' Rate-limited (Turnstile pending domain).'
+              : ' Protected by Cloudflare Turnstile.'}
           </p>
         </div>
       </div>

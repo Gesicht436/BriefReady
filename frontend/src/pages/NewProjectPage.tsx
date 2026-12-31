@@ -47,7 +47,10 @@ export function NewProjectPage({
 
   /** Request a fresh Turnstile token between POST /api/workspace and POST /api/projects. */
   function waitForFreshToken(): Promise<string> {
-    if (config?.turnstile_site_key === '1x00000000000000000000AA') {
+    if (!config?.turnstile_enabled) {
+      return Promise.resolve('turnstile-disabled');
+    }
+    if (config.turnstile_site_key === '1x00000000000000000000AA') {
       return Promise.resolve('test-pass-token');
     }
     return new Promise((resolve, reject) => {
@@ -282,6 +285,7 @@ export function NewProjectPage({
 
             {config && (
               <TurnstileWidget
+                enabled={config.turnstile_enabled}
                 siteKey={config.turnstile_site_key}
                 onToken={handleCaptchaToken}
                 resetSignal={captchaReset}
