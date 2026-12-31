@@ -9,7 +9,11 @@ _requests: dict[str, deque[float]] = defaultdict(deque)
 
 
 def enforce_rate_limit(request: Request) -> None:
-    client_key = request.client.host if request.client else "unknown"
+    forwarded = request.headers.get("x-vercel-forwarded-for", "").strip()
+    if forwarded:
+        client_key = forwarded.split(",", 1)[0].strip()
+    else:
+        client_key = request.client.host if request.client else "unknown"
     now = monotonic()
     recent = _requests[client_key]
     while recent and now - recent[0] >= _WINDOW_SECONDS:

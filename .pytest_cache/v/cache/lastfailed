@@ -1,5 +1,0 @@
-{
-  "ai/tests/test_extractor.py": true,
-  "ai/tests/test_schema.py": true,
-  "backend/tests/test_health.py": true
-}
