@@ -1,0 +1,1 @@
+{"request":"Prepare a report on the summer workshop.","expected":[{"text":"report","category":"deliverable","status":"confirmed","quote":"report"}],"missing_fields":["date"]}

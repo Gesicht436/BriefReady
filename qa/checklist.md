@@ -1,0 +1,12 @@
+# Before each demo
+- [ ] Every Confirmed line shows a quote or a chosen answer
+- [ ] Missing details show "To be confirmed"
+- [ ] Copy button works
+- [ ] Client page works on a phone
+- [ ] Works when the AI is switched off
+- [ ] Owner token is required to read or edit a brief
+- [ ] Client token can read approved cards only
+- [ ] Client choices are accepted only when they match an approved option
+- [ ] Negation, vague words, and changed dates stay Unclear
+- [ ] Editable brief changes do not retain source proof
+- [ ] Run `python qa/evaluate.py` and report only its measured synthetic-set results

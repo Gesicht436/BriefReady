@@ -1,0 +1,1 @@
+{"request":"The budget is under $2000.","expected":[{"text":"budget is under $2000","category":"constraint","status":"confirmed","quote":"budget is under $2000"}],"missing_fields":["date"]}

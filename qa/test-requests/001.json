@@ -1,0 +1,18 @@
+{
+  "request": "Hi, we need a landing page. Make it modern.",
+  "expected": [
+    {
+      "text": "Landing page",
+      "category": "deliverable",
+      "status": "confirmed",
+      "quote": "landing page"
+    },
+    {
+      "text": "Modern look",
+      "category": "constraint",
+      "status": "unclear",
+      "quote": "modern"
+    }
+  ],
+  "missing_fields": ["date"]
+}

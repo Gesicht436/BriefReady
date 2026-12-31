@@ -1,0 +1,43 @@
+{
+  "id": "demo-1",
+  "request_text": "Build a landing page. Make it modern. We will provide the copy.",
+  "points": [
+    {
+      "id": "p1",
+      "category": "deliverable",
+      "text": "Landing page",
+      "status": "confirmed",
+      "reason": "Stated in the request",
+      "quote": "landing page"
+    },
+    {
+      "id": "p2",
+      "category": "constraint",
+      "text": "Modern look",
+      "status": "unclear",
+      "reason": "'modern' is a vague word",
+      "quote": "modern"
+    },
+    {
+      "id": "p3",
+      "category": "date",
+      "text": "Deadline",
+      "status": "missing",
+      "reason": "No date found",
+      "quote": null
+    }
+  ],
+  "cards": [
+    {
+      "id": "c1",
+      "point_id": "p2",
+      "question": "What does 'modern' mean to you?",
+      "options": [
+        "Lots of white space",
+        "Bold colours",
+        "Dark theme"
+      ],
+      "approved": false
+    }
+  ]
+}

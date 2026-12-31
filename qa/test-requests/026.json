@@ -1,0 +1,1 @@
+{"request":"We want a simple website for the event.","expected":[{"text":"simple","category":"constraint","status":"unclear","quote":"simple"},{"text":"website","category":"deliverable","status":"unclear","quote":"website"}],"missing_fields":["date"]}

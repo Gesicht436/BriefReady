@@ -1,0 +1,1 @@
+{"request":"Keep the total under $2000.","expected":[{"text":"under $2000","category":"constraint","status":"confirmed","quote":"under $2000"}],"missing_fields":["date"]}

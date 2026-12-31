@@ -1,0 +1,1 @@
+{"request":"The booking page must allow appointment changes.","expected":[{"text":"must allow appointment changes","category":"feature","status":"confirmed","quote":"must allow appointment changes"},{"text":"page","category":"deliverable","status":"confirmed","quote":"page"}],"missing_fields":["date"]}

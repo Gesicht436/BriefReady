@@ -1,0 +1,1 @@
+{"request":"The client should write the final copy.","expected":[{"text":"client should write the final copy","category":"responsibility","status":"confirmed","quote":"client should write the final copy"},{"text":"should write the final copy","category":"feature","status":"confirmed","quote":"should write the final copy"}],"missing_fields":["date"]}

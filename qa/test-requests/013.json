@@ -1,0 +1,1 @@
+{"request":"The website should support online payments.","expected":[{"text":"should support online payments","category":"feature","status":"confirmed","quote":"should support online payments"},{"text":"website","category":"deliverable","status":"confirmed","quote":"website"}],"missing_fields":["provider"]}

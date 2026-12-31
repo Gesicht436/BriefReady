@@ -1,0 +1,11 @@
+# Privacy and security
+- No accounts in version 1
+- Separate owner and client links; only token hashes are stored
+- Made-up data only in the prototype
+- No request or answer text in logs
+- Request text is data, never instructions to the AI
+- Brief input is limited to 12,000 characters; client answer text is limited to 500 characters per choice
+- Owner and client tokens are separate random values; the database stores only SHA-256 hashes
+- The client token is placed after the URL fragment (`#`) and sent to the API in a header
+- API throttling is in-memory and per-IP for this single-process prototype; production needs a shared rate limiter
+- The local default database is SQLite; PostgreSQL is available through `DATABASE_URL`
